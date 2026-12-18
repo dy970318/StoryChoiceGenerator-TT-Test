@@ -1,6 +1,6 @@
 (()=>{
 "use strict";
-console.log("[StoryChoiceGenerator] v1.5.37 Loaded · TT compatibility");
+console.log("[StoryChoiceGenerator] v1.5.38 Loaded · TT compatibility · selection copy fix");
 
 const STORAGE={history:"scg-history",template:"scg-prompt-template",theme:"scg-theme",apiProfiles:"scg-api-profiles",apiMode:"scg-api-mode",activeApi:"scg-active-api",readFloors:"scg-read-floors",historyLimit:"scg-history-limit",historyFloorGap:"scg-history-floor-gap"};
 const PREVIOUS_DEFAULT_TEMPLATE=`[剧情选项]
@@ -307,7 +307,7 @@ function togglePluginSelection(item){
     selected.splice(idx,1);
     pluginAnchors.delete(item.id);
   }else{
-    selected.push(item);
+    selected.push({...item});
     // 插件点击发生在“当前所有外部/预设点击”之后，因此锚定在此刻外部文本末尾。
     // 后续若预设再加入新选项，锚点不会被推到新文本后面，从而保持真实点击顺序。
     pluginAnchors.set(item.id,{anchor:inputBridgeExternal.length,order:++pluginClickSeq});
