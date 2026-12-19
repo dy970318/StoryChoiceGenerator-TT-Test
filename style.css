@@ -676,3 +676,141 @@
   border-radius:999px 0 0 999px!important;
   opacity:.84;
 }
+/* v1.5.43 — AI smart template generator & active preset choice extractor */
+#scg-overlay #scg-panel .scg-tpl-tools{
+  display:flex!important;
+  flex-direction:column!important;
+  gap:7px!important;
+  margin:0 0 9px!important;
+}
+#scg-overlay #scg-panel .scg-tpl-gen-row{
+  display:flex!important;
+  align-items:stretch!important;
+  gap:6px!important;
+}
+#scg-overlay #scg-panel .scg-tpl-gen-row input#scg-tpl-topic{
+  flex:1 1 auto!important;
+  min-width:0!important;
+  width:auto!important;
+}
+#scg-overlay #scg-panel button#scg-gen-template{
+  display:inline-flex!important;
+  align-items:center!important;
+  justify-content:center!important;
+  gap:5px!important;
+  flex:0 0 auto!important;
+  width:auto!important;
+  min-height:30px!important;
+  height:30px!important;
+  margin:0!important;
+  padding:0 10px!important;
+  border:0!important;
+  border-radius:4px!important;
+  background:var(--scg-accent)!important;
+  color:#fff!important;
+  font-size:10.5px!important;
+  font-weight:600!important;
+  white-space:nowrap!important;
+}
+#scg-overlay #scg-panel button#scg-gen-template:hover{
+  filter:brightness(1.06)!important;
+}
+#scg-overlay #scg-panel button#scg-extract-preset{
+  display:flex!important;
+  align-items:center!important;
+  justify-content:center!important;
+  gap:6px!important;
+  width:100%!important;
+  min-height:32px!important;
+  margin:0!important;
+  padding:6px 10px!important;
+  border:1px solid var(--scg-border)!important;
+  border-radius:4px!important;
+  background:var(--scg-card)!important;
+  color:var(--scg-text)!important;
+  font-size:10.5px!important;
+  font-weight:550!important;
+}
+#scg-overlay #scg-panel button#scg-extract-preset i{
+  color:var(--scg-accent)!important;
+  font-size:11px!important;
+}
+#scg-overlay #scg-panel .scg-tpl-gen-status,
+#scg-overlay #scg-panel .scg-preset-result{
+  margin:4px 1px 0!important;
+  font-size:9.5px!important;
+  line-height:1.5!important;
+  color:var(--scg-muted)!important;
+}
+#scg-overlay #scg-panel .scg-preset-result[hidden],
+#scg-overlay #scg-panel .scg-tpl-gen-status[hidden]{
+  display:none!important;
+}
+#scg-overlay #scg-panel .scg-preset-box{
+  padding:7px 8px!important;
+  border:1px solid var(--scg-border)!important;
+  border-radius:4px!important;
+  background:var(--scg-card)!important;
+}
+#scg-overlay #scg-panel .scg-preset-candidates{
+  display:flex!important;
+  flex-wrap:wrap!important;
+  gap:5px!important;
+  margin-top:5px!important;
+}
+#scg-overlay #scg-panel button.scg-preset-chip{
+  display:inline-flex!important;
+  align-items:center!important;
+  gap:4px!important;
+  width:auto!important;
+  min-height:24px!important;
+  margin:0!important;
+  padding:3px 8px!important;
+  border:1px solid var(--scg-border)!important;
+  border-radius:999px!important;
+  background:var(--scg-card-2)!important;
+  color:var(--scg-text)!important;
+  font-size:9.5px!important;
+  line-height:1.25!important;
+  max-width:100%!important;
+}
+#scg-overlay #scg-panel button.scg-preset-chip span{
+  overflow:hidden!important;
+  text-overflow:ellipsis!important;
+  white-space:nowrap!important;
+}
+#scg-overlay #scg-panel button.scg-preset-chip small{
+  opacity:.72!important;
+  font-size:8.5px!important;
+  flex:0 0 auto!important;
+}
+#scg-overlay #scg-panel button.scg-preset-chip.is-active{
+  border-color:var(--scg-accent)!important;
+  background:var(--scg-soft)!important;
+  color:var(--scg-text)!important;
+  font-weight:600!important;
+}
+#scg-overlay #scg-panel .scg-tpl-source{
+  display:flex!important;
+  align-items:center!important;
+  justify-content:space-between!important;
+  gap:6px!important;
+  margin:0 1px 5px!important;
+  font-size:9.5px!important;
+  line-height:1.4!important;
+  color:var(--scg-muted)!important;
+}
+#scg-overlay #scg-panel .scg-tpl-source strong{
+  color:var(--scg-text)!important;
+  font-weight:600!important;
+}
+@media(max-width:420px){
+  #scg-overlay #scg-panel .scg-tpl-gen-row{
+    flex-direction:column!important;
+  }
+  #scg-overlay #scg-panel button#scg-gen-template{
+    width:100%!important;
+    min-height:31px!important;
+    height:31px!important;
+  }
+}
