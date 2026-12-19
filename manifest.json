@@ -1,6 +1,6 @@
 {
   "display_name": "剧情选项生成器",
-  "version": "1.5.40",
+  "version": "1.5.41",
   "js": "index.js",
   "css": "style.css",
   "loading_order": 10,

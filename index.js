@@ -1,6 +1,6 @@
 (()=>{
 "use strict";
-console.log("[StoryChoiceGenerator] v1.5.40 Loaded · PC/Mobile Local & TT Universal");
+console.log("[StoryChoiceGenerator] v1.5.41 Loaded · Multi-Entry (Wand / QuickBar / EdgeSnap FloatBall) · 3-Platform Universal");
 
 const STORAGE={
   history:"scg-history",
@@ -12,8 +12,12 @@ const STORAGE={
   readFloors:"scg-read-floors",
   historyLimit:"scg-history-limit",
   historyFloorGap:"scg-history-floor-gap",
-  entryMode:"scg-entry-mode"
+  entryMode:"scg-entry-mode",
+  entryModes:"scg-entry-modes",
+  floatPos:"scg-float-pos"
 };
+
+const VALID_ENTRY_MODES=["wand","qr","float"];
 
 const PREVIOUS_DEFAULT_TEMPLATE=`[剧情选项]
 ①[顺势而为] 自然延续：沿着当前剧情最自然的因果关系继续发展。优先考虑人物此刻最可能产生的念头、反应与行动，让故事在不刻意制造戏剧冲突的情况下继续向前。
@@ -126,13 +130,19 @@ let choices=[],selected=[],generating=false,currentHistory=0,currentPage="main";
 let lastStatusText="等待生成...";
 const DEFAULT_READ_FLOORS=10, DEFAULT_HISTORY_LIMIT=20, DEFAULT_HISTORY_FLOOR_GAP=10;
 
-function migrateLegacyTemplate(){
+function migrateLegacySettings(){
   const saved=storageGet(STORAGE.template);
   if(saved===LEGACY_DEFAULT_TEMPLATE||saved===PREVIOUS_DEFAULT_TEMPLATE||saved===PREVIOUS_LENS_TEMPLATE){
     storageSet(STORAGE.template,DEFAULT_TEMPLATE);
   }
+  if(storageGet(STORAGE.entryModes)===null){
+    const legacyMode=storageGet(STORAGE.entryMode);
+    if(legacyMode==="bottom")storageSet(STORAGE.entryModes,JSON.stringify(["qr"]));
+    else if(legacyMode==="both")storageSet(STORAGE.entryModes,JSON.stringify(["wand","qr"]));
+    else if(legacyMode==="wand")storageSet(STORAGE.entryModes,JSON.stringify(["wand"]));
+  }
 }
-migrateLegacyTemplate();
+migrateLegacySettings();
 
 function getContextSafe(){
   try{
@@ -149,8 +159,23 @@ function setHistory(h){const limit=getHistoryLimit();storageSet(STORAGE.history,
 function getTemplate(){return storageGet(STORAGE.template)||DEFAULT_TEMPLATE}
 function setTemplate(v){storageSet(STORAGE.template,v)}
 function getTheme(){const t=storageGet(STORAGE.theme);return ["day","night","st"].includes(t)?t:"day"}
-function getEntryMode(){const m=storageGet(STORAGE.entryMode);return ["wand","bottom","both"].includes(m)?m:"wand"}
-function setEntryMode(m){storageSet(STORAGE.entryMode,["wand","bottom","both"].includes(m)?m:"wand");syncEntries()}
+function getEntryModes(){
+  try{
+    const parsed=JSON.parse(storageGet(STORAGE.entryModes,'["wand"]')||'["wand"]');
+    if(Array.isArray(parsed)){
+      const valid=[...new Set(parsed.filter(k=>VALID_ENTRY_MODES.includes(k)))];
+      if(valid.length)return valid;
+    }
+  }catch(e){}
+  return ["wand"];
+}
+function setEntryModes(modes){
+  const valid=[...new Set((Array.isArray(modes)?modes:[]).filter(k=>VALID_ENTRY_MODES.includes(k)))];
+  if(!valid.length)return false;
+  storageSet(STORAGE.entryModes,JSON.stringify(valid));
+  syncEntries();
+  return true;
+}
 function getReadFloors(){const n=Number(storageGet(STORAGE.readFloors,DEFAULT_READ_FLOORS));return Number.isFinite(n)&&n>0?n:DEFAULT_READ_FLOORS}
 function getApiProfiles(){try{return JSON.parse(storageGet(STORAGE.apiProfiles,"[]")||"[]")}catch(e){return []}}
 function setApiProfiles(v){storageSet(STORAGE.apiProfiles,JSON.stringify(Array.isArray(v)?v:[]))}
@@ -506,8 +531,13 @@ function templatePage(){
 function basicPage(){
   const mode=getApiMode(),ps=getApiProfiles(),active=getActiveApi();
   const current=mode==="secondary"&&ps[active]?`secondary:${active}`:"main";
-  const entryMode=getEntryMode();
-  return `<div class="scg-page"><div class="scg-page-head"><button class="scg-back" type="button">← 返回</button><b>基本设置</b></div><div class="scg-section-title">剧情选项生成 API</div><label class="scg-field"><span>选择生成 API</span><select id="scg-api-mode-select"><option value="main" ${current==="main"?"selected":""}>SillyTavern 默认主 API</option>${ps.map((x,i)=>`<option value="secondary:${i}" ${current===`secondary:${i}`?"selected":""}>${escapeHtml(x.name||`副API ${i+1}`)}</option>`).join("")}</select></label><div class="scg-note">默认使用酒馆当前主 API。选择已保存的副 API 后，剧情选项生成会实际发送到该副 API。</div><label class="scg-field"><span>插件入口显示位置</span><select id="scg-entry-mode"><option value="wand" ${entryMode==="wand"?"selected":""}>魔棒菜单（电脑本地 / 手机本地 / TT 通用）</option><option value="bottom" ${entryMode==="bottom"?"selected":""}>聊天输入框下方常驻栏</option><option value="both" ${entryMode==="both"?"selected":""}>魔棒菜单 + 输入框下方同时显示</option></select></label><label class="scg-field"><span>默认读取剧情楼层数</span><select id="scg-read-floors">${[1,2,3,4,5,6,7,8,9,10,15,20,30,40,50,60,80,100].map(n=>`<option value="${n}" ${getReadFloors()===n?"selected":""}>${n} 层</option>`).join("")}</select></label><label class="scg-field"><span>历史记录保留条数</span><select id="scg-history-limit">${[5,10,20,50,100,200,500].map(n=>`<option value="${n}" ${getHistoryLimit()===n?"selected":""}>${n} 条</option>`).join("")}</select></label><label class="scg-field"><span>历史记录跨多少层自动清空</span><select id="scg-history-floor-gap">${[1,2,3,4,5,6,7,8,9,10,15,20,30,40,50,60,80,100].map(n=>`<option value="${n}" ${getHistoryFloorGap()===n?"selected":""}>${n} 层</option>`).join("")}</select></label><div class="scg-note">默认 10 层。当前生成剧情选项的楼层与上一条历史记录的楼层差距超过此数值时，会自动清空旧历史记录。</div></div>`;
+  const entryModes=getEntryModes();
+  const entriesMeta=[
+    {key:"wand",label:"魔棒"},
+    {key:"qr",label:"快捷栏"},
+    {key:"float",label:"悬浮球"}
+  ];
+  return `<div class="scg-page"><div class="scg-page-head"><button class="scg-back" type="button">← 返回</button><b>基本设置</b></div><div class="scg-section-title">剧情选项生成 API</div><label class="scg-field"><span>选择生成 API</span><select id="scg-api-mode-select"><option value="main" ${current==="main"?"selected":""}>SillyTavern 默认主 API</option>${ps.map((x,i)=>`<option value="secondary:${i}" ${current===`secondary:${i}`?"selected":""}>${escapeHtml(x.name||`副API ${i+1}`)}</option>`).join("")}</select></label><div class="scg-note">默认使用酒馆当前主 API。选择已保存的副 API 后，剧情选项生成会实际发送到该副 API。</div><div class="scg-field"><span>插件入口显示位置（可单选或多选，至少保留一项）</span><div class="scg-entry-checks" id="scg-entry-checks">${entriesMeta.map(it=>{const on=entryModes.includes(it.key);return `<button type="button" class="scg-entry-check${on?" is-on":""}" data-entry="${it.key}" aria-pressed="${on}"><span class="scg-entry-box">${on?"✓":""}</span><span class="scg-entry-label">${it.label}</span></button>`}).join("")}</div></div><div class="scg-note">快捷栏位于聊天输入框正上方；悬浮球可任意拖动，拖到屏幕左右边缘时会自动贴边吸附，停在其他位置则保持原位不吸附。</div><label class="scg-field"><span>默认读取剧情楼层数</span><select id="scg-read-floors">${[1,2,3,4,5,6,7,8,9,10,15,20,30,40,50,60,80,100].map(n=>`<option value="${n}" ${getReadFloors()===n?"selected":""}>${n} 层</option>`).join("")}</select></label><label class="scg-field"><span>历史记录保留条数</span><select id="scg-history-limit">${[5,10,20,50,100,200,500].map(n=>`<option value="${n}" ${getHistoryLimit()===n?"selected":""}>${n} 条</option>`).join("")}</select></label><label class="scg-field"><span>历史记录跨多少层自动清空</span><select id="scg-history-floor-gap">${[1,2,3,4,5,6,7,8,9,10,15,20,30,40,50,60,80,100].map(n=>`<option value="${n}" ${getHistoryFloorGap()===n?"selected":""}>${n} 层</option>`).join("")}</select></label><div class="scg-note">默认 10 层。当前生成剧情选项的楼层与上一条历史记录的楼层差距超过此数值时，会自动清空旧历史记录。</div></div>`;
 }
 function apiPage(draftProfiles){
   const ps=Array.isArray(draftProfiles)?draftProfiles:getApiProfiles();
@@ -529,10 +559,11 @@ function mainPage(){
 }
 
 function applyTheme(){
-  const p=document.querySelector("#scg-panel"),o=document.querySelector("#scg-overlay"),t=getTheme();
+  const p=document.querySelector("#scg-panel"),o=document.querySelector("#scg-overlay"),b=document.querySelector("#scg-float-ball"),t=getTheme();
   if(p)p.dataset.theme=t;
   if(o)o.dataset.theme=t;
-  document.querySelectorAll(".scg-theme-list button").forEach(b=>b.classList.toggle("active",b.dataset.theme===t));
+  if(b)b.dataset.theme=t;
+  document.querySelectorAll(".scg-theme-list button").forEach(btn=>btn.classList.toggle("active",btn.dataset.theme===t));
 }
 
 function refreshScrollContainer(){
@@ -655,8 +686,28 @@ function bindPage(){
         if(getApiProfiles()[i]){storageSet(STORAGE.activeApi,String(i));setApiMode("secondary")}
       }
     });
-    const em=document.querySelector("#scg-entry-mode");
-    if(em)em.onchange=()=>{setEntryMode(em.value);showToast("插件入口位置已更新")};
+    const entryLabelMap={wand:"魔棒",qr:"快捷栏",float:"悬浮球"};
+    document.querySelectorAll(".scg-entry-check").forEach(btn=>{
+      btn.onclick=()=>{
+        const key=btn.dataset.entry;
+        const cur=getEntryModes();
+        const has=cur.includes(key);
+        if(has&&cur.length<=1){
+          showToast("请至少保留一个插件入口",2600);
+          return;
+        }
+        const next=has?cur.filter(k=>k!==key):VALID_ENTRY_MODES.filter(k=>cur.includes(k)||k===key);
+        setEntryModes(next);
+        document.querySelectorAll(".scg-entry-check").forEach(b=>{
+          const on=next.includes(b.dataset.entry);
+          b.classList.toggle("is-on",on);
+          b.setAttribute("aria-pressed",String(on));
+          const box=b.querySelector(".scg-entry-box");
+          if(box)box.textContent=on?"✓":"";
+        });
+        showToast("当前启用入口："+next.map(k=>entryLabelMap[k]).join("、"),2400);
+      };
+    });
     const rf=document.querySelector("#scg-read-floors");
     if(rf)rf.onchange=()=>{const n=Number(rf.value)||DEFAULT_READ_FLOORS;storageSet(STORAGE.readFloors,n)};
     const hl=document.querySelector("#scg-history-limit");
@@ -935,6 +986,7 @@ function initSendCleanup(){
         pluginAnchors.clear();
         pluginRanges=[];
         if(document.querySelector("#scg-overlay"))renderPage();
+        syncEntries();
       });
     }
     if(types.APP_READY){
@@ -943,8 +995,18 @@ function initSendCleanup(){
   }catch(e){}
 }
 
-window.addEventListener("resize",()=>{if(document.querySelector("#scg-overlay")){refreshScrollContainer();requestAnimationFrame(refreshScrollContainer)}},{passive:true});
-if(window.visualViewport)window.visualViewport.addEventListener("resize",()=>{if(document.querySelector("#scg-overlay")){refreshScrollContainer();requestAnimationFrame(refreshScrollContainer)}},{passive:true});
+function onViewportResize(){
+  if(document.querySelector("#scg-overlay")){
+    refreshScrollContainer();
+    requestAnimationFrame(refreshScrollContainer);
+  }
+  const ball=document.querySelector("#scg-float-ball");
+  if(ball&&!ball.classList.contains("scg-ball-dragging")){
+    applySavedFloatPos(ball);
+  }
+}
+window.addEventListener("resize",onViewportResize,{passive:true});
+if(window.visualViewport)window.visualViewport.addEventListener("resize",onViewportResize,{passive:true});
 
 let activeEscHandler=null;
 function openPanel(){
@@ -977,8 +1039,23 @@ function injectEntryCompatStyle(){
   st.id="scg-entry-compat-style";
   st.textContent=`
     #scg-entry,.scg-wand-entry{white-space:nowrap;cursor:pointer;user-select:none;-webkit-user-select:none}
-    #scg-bottom-bar{display:flex;align-items:center;justify-content:center;gap:6px;width:100%;padding:5px 10px;font-size:12.5px;cursor:pointer;user-select:none;-webkit-user-select:none;opacity:.88;transition:opacity .15s ease,background .15s ease;border-radius:6px}
-    #scg-bottom-bar:hover{opacity:1;background:rgba(128,128,128,.12)}
+    #scg-overlay #scg-panel .scg-entry-checks{display:grid!important;grid-template-columns:repeat(3,minmax(0,1fr))!important;gap:6px!important;margin-top:2px!important}
+    #scg-overlay #scg-panel button.scg-entry-check{display:inline-flex!important;align-items:center!important;justify-content:center!important;gap:6px!important;width:100%!important;min-height:32px!important;height:auto!important;margin:0!important;padding:5px 6px!important;border:1px solid var(--scg-border)!important;border-radius:4px!important;background:var(--scg-card-2)!important;color:var(--scg-muted)!important;font-family:inherit!important;font-size:11px!important;font-weight:500!important;line-height:1.2!important;box-shadow:none!important;cursor:pointer!important;user-select:none!important;-webkit-user-select:none!important}
+    #scg-overlay #scg-panel button.scg-entry-check.is-on{background:var(--scg-soft)!important;border-color:var(--scg-accent)!important;color:var(--scg-text)!important;font-weight:600!important}
+    #scg-overlay #scg-panel .scg-entry-box{display:inline-grid!important;place-items:center!important;width:13px!important;height:13px!important;flex:0 0 13px!important;border:1px solid var(--scg-muted)!important;border-radius:2px!important;background:transparent!important;color:transparent!important;font-size:9px!important;line-height:1!important}
+    #scg-overlay #scg-panel button.scg-entry-check.is-on .scg-entry-box{border-color:var(--scg-accent)!important;background:var(--scg-accent)!important;color:#fff!important}
+    .scg-qr-host-bar{display:flex;flex-wrap:wrap;align-items:center;gap:4px;width:100%;padding:3px 4px 2px;box-sizing:border-box}
+    #scg-qr-entry.scg-qr-btn{display:inline-flex!important;align-items:center!important;justify-content:center!important;gap:5px!important;width:auto!important;flex:0 0 auto!important;margin:1px 2px!important;padding:3px 9px!important;min-height:26px!important;border-radius:5px;font-size:12px;line-height:1.3;white-space:nowrap!important;cursor:pointer!important;user-select:none!important;-webkit-user-select:none!important}
+    #scg-qr-entry.scg-qr-btn i{font-size:11px;opacity:.88}
+    #scg-float-ball{position:fixed!important;z-index:2147483645!important;display:grid!important;place-items:center!important;width:36px!important;height:36px!important;margin:0!important;padding:0!important;box-sizing:border-box!important;border-radius:999px!important;background:var(--scg-ball-bg,#fbfaf6)!important;color:var(--scg-ball-fg,#777b67)!important;border:1px solid var(--scg-ball-border,rgba(119,123,103,.34))!important;box-shadow:var(--scg-ball-shadow,0 4px 14px rgba(48,49,39,.16))!important;cursor:grab!important;touch-action:none!important;user-select:none!important;-webkit-user-select:none!important;-webkit-tap-highlight-color:transparent!important;transition:left .18s cubic-bezier(.2,.8,.2,1),right .18s cubic-bezier(.2,.8,.2,1),width .16s ease,height .16s ease,border-radius .16s ease,opacity .2s ease,box-shadow .18s ease!important}
+    #scg-float-ball i{font-size:13.5px!important;line-height:1!important;pointer-events:none!important}
+    #scg-float-ball[data-theme="day"]{--scg-ball-bg:#fbfaf6;--scg-ball-fg:#777b67;--scg-ball-border:rgba(119,123,103,.36);--scg-ball-shadow:0 4px 14px rgba(48,49,39,.16)}
+    #scg-float-ball[data-theme="night"]{--scg-ball-bg:#323530;--scg-ball-fg:#b5b9a0;--scg-ball-border:rgba(160,164,138,.38);--scg-ball-shadow:0 5px 16px rgba(0,0,0,.38)}
+    #scg-float-ball[data-theme="st"]{--scg-ball-bg:color-mix(in srgb,var(--SmartThemeBlurTintColor,#2b303b) 92%,var(--SmartThemeBodyColor,#eee) 8%);--scg-ball-fg:var(--SmartThemeQuoteColor,var(--SmartThemeBodyColor,#eee));--scg-ball-border:color-mix(in srgb,var(--SmartThemeBodyColor,#eee) 24%,transparent);--scg-ball-shadow:0 5px 16px rgba(0,0,0,.26)}
+    #scg-float-ball:hover{opacity:1!important;box-shadow:0 6px 18px rgba(48,49,39,.24)!important}
+    #scg-float-ball.scg-ball-dragging{cursor:grabbing!important;transition:width .12s ease,border-radius .12s ease!important;opacity:1!important}
+    #scg-float-ball[data-dock="left"]{left:0!important;right:auto!important;width:29px!important;height:34px!important;padding-right:2px!important;border-left:0!important;border-radius:0 999px 999px 0!important;opacity:.84}
+    #scg-float-ball[data-dock="right"]{right:0!important;left:auto!important;width:29px!important;height:34px!important;padding-left:2px!important;border-right:0!important;border-radius:999px 0 0 999px!important;opacity:.84}
   `;
   (document.head||document.documentElement).appendChild(st);
 }
@@ -1035,11 +1112,13 @@ function bindSafeTapEvents(el,fromMenu){
   el.addEventListener("touchmove",onMove,{passive:true});
   el.addEventListener("touchcancel",onCancel,{passive:true});
   el.addEventListener("touchend",e=>{
+    if(!pressing)return;
     const wasMoved=moved;
     pressing=false;
     if(!wasMoved)triggerOpenFromEntry(e,fromMenu);
   },{capture:true,passive:false});
   el.addEventListener("pointerup",e=>{
+    if(!pressing)return;
     const wasMoved=moved;
     pressing=false;
     if(!wasMoved)triggerOpenFromEntry(e,fromMenu);
@@ -1055,18 +1134,16 @@ function bindSafeTapEvents(el,fromMenu){
   },true);
 }
 
+/* ==================== 入口 1：魔棒菜单（三端兼容） ==================== */
 function isPageWrapper(el){
   if(!el||el===document.body||el===document.documentElement)return true;
   const badIds=new Set(["sheld","form_sheld","send_form","chat","top-bar","top-settings-holder","scg-overlay","scg-panel","nonQRFormItems","movingDivs"]);
   if(badIds.has(el.id)||el.closest("#scg-overlay"))return true;
-  // 若该容器包裹了聊天区或主输入框，则属于外层页面骨架，绝不是魔棒弹出菜单本身
   if(el.querySelector?.("#chat, #send_textarea, #sheld"))return true;
   return false;
 }
 
 function findTranslateWandContainers(){
-  // 完全兼容 1.5.36 在电脑本地 & 手机本地酒馆的菜单定位方式：
-  // 取最外层（非页面骨架）同时包含“翻译输入”与“翻译聊天”的菜单容器。
   const results=[];
   for(const e of document.querySelectorAll("div,ul,nav,button")){
     if(isPageWrapper(e))continue;
@@ -1074,7 +1151,6 @@ function findTranslateWandContainers(){
     const hasZh=txt.includes("翻译输入")&&txt.includes("翻译聊天");
     const hasEn=txt.includes("Translate Input")&&txt.includes("Translate Chat");
     if(hasZh||hasEn){
-      // 若已有祖先菜单容器被收录，跳过内部子块（避免塞进被折叠的子分组内）
       if(results.some(r=>r.contains(e)))continue;
       results.push(e);
     }
@@ -1086,7 +1162,6 @@ function collectAllWandTargets(){
   const targets=[];
   const addTarget=el=>{
     if(!el||isPageWrapper(el))return;
-    // 若与已收录容器存在父子包含关系，优先保留标准 #extensionsMenu，否则保留外层菜单容器
     const idx=targets.findIndex(t=>t===el||t.contains(el)||el.contains(t));
     if(idx>=0){
       if(el.id==="extensionsMenu"||el.id==="extensions_menu")targets[idx]=el;
@@ -1094,11 +1169,8 @@ function collectAllWandTargets(){
     }
     targets.push(el);
   };
-  // 1. 原版/美化版翻译菜单容器（1.5.36 本地端验证路径）
   for(const t of findTranslateWandContainers())addTarget(t);
-  // 2. 原生及 TT 酒馆魔棒菜单 #extensionsMenu（1.5.38 TT 端验证路径）
   for(const m of document.querySelectorAll("#extensionsMenu, #extensions_menu"))addTarget(m);
-  // 3. 兜底：任何包含原生魔棒按钮图标类 .extensionsMenuExtensionButton 的列表容器
   if(!targets.length){
     const extBtn=document.querySelector(".extensionsMenuExtensionButton");
     const listParent=extBtn?.closest(".list-group, [id*='extensionsMenu'], [class*='extensionsMenu']");
@@ -1119,11 +1191,9 @@ function createWandEntryElement(assignPrimaryId){
 }
 
 function ensureWandEntry(){
-  // 清理早期可能遗留的外层包装盒
   document.querySelectorAll("#scg_wand_container").forEach(w=>w.remove());
   const targets=collectAllWandTargets();
   if(!targets.length)return;
-  // 移除已经不在有效目标容器内的孤立入口
   document.querySelectorAll(".scg-wand-entry, #scg-entry").forEach(el=>{
     if(!targets.some(t=>t.contains(el)))el.remove();
   });
@@ -1132,7 +1202,6 @@ function ensureWandEntry(){
     const item=createWandEntryElement(idx===0);
     menu.appendChild(item);
   });
-  // 确保魔棒按钮本身不被隐藏
   const wandBtn=document.querySelector("#extensionsMenuButton");
   if(wandBtn&&wandBtn.style.display==="none")wandBtn.style.removeProperty("display");
 }
@@ -1141,21 +1210,307 @@ function removeWandEntry(){
   document.querySelectorAll("#scg_wand_container, .scg-wand-entry, #scg-entry").forEach(el=>el.remove());
 }
 
-function ensureBottomEntry(){
-  if(document.querySelector("#scg-bottom-bar"))return;
-  const host=document.querySelector("#form_sheld")||document.querySelector("#sheld");
-  if(!host)return;
-  const bar=document.createElement("div");
-  bar.id="scg-bottom-bar";
-  bar.setAttribute("role","button");
-  bar.setAttribute("tabindex","0");
-  bar.innerHTML='<i class="fa-solid fa-list"></i><span>剧情选项生成器</span>';
-  bindSafeTapEvents(bar,false);
-  host.appendChild(bar);
+/* ==================== 入口 2：快捷栏（输入框正上方，电脑本地 / 手机本地 / TT 通用） ==================== */
+let lastQrBarNode=null;
+let qrBarForceHidden=false;
+
+function createQuickBarButton(){
+  const btn=document.createElement("div");
+  btn.id="scg-qr-entry";
+  btn.className="qr--button menu_button interactable scg-qr-btn";
+  btn.setAttribute("role","button");
+  btn.setAttribute("tabindex","0");
+  btn.setAttribute("title","剧情选项生成器");
+  btn.innerHTML='<i class="fa-solid fa-list"></i><span>剧情选项</span>';
+  bindSafeTapEvents(btn,false);
+  return btn;
 }
 
-function removeBottomEntry(){
-  document.querySelector("#scg-bottom-bar")?.remove();
+function findAboveInputInsertionPoint(){
+  const nonQR=document.querySelector("#nonQRFormItems");
+  if(nonQR&&nonQR.parentElement){
+    return {parent:nonQR.parentElement,before:nonQR};
+  }
+  const sendForm=document.querySelector("#send_form");
+  if(sendForm){
+    const dir=getComputedStyle(sendForm).flexDirection||"";
+    if(dir.startsWith("column"))return {parent:sendForm,before:sendForm.firstElementChild};
+    if(sendForm.parentElement)return {parent:sendForm.parentElement,before:sendForm};
+  }
+  const input=getInput();
+  if(input){
+    let row=input;
+    for(let depth=0;depth<5&&row.parentElement;depth++){
+      const p=row.parentElement;
+      if(p===document.body||p.id==="sheld"||p.id==="chat")break;
+      const cs=getComputedStyle(p);
+      if(cs.display.includes("flex")&&!cs.flexDirection.startsWith("column")){
+        row=p;
+      }else{
+        return {parent:p,before:row};
+      }
+    }
+    if(row.parentElement)return {parent:row.parentElement,before:row};
+  }
+  const formSheld=document.querySelector("#form_sheld");
+  if(formSheld)return {parent:formSheld,before:formSheld.firstElementChild};
+  return null;
+}
+
+function ensureQuickBarEntry(){
+  const qrBar=document.querySelector("#qr--bar");
+  if(qrBar!==lastQrBarNode){
+    lastQrBarNode=qrBar;
+    qrBarForceHidden=false;
+  }
+
+  if(qrBar&&!qrBarForceHidden){
+    const usableBtnBoxes=[...qrBar.querySelectorAll(".qr--buttons")].filter(el=>
+      !el.classList.contains("displayNone")&&
+      !el.classList.contains("qr--hidden")&&
+      el.style.display!=="none"
+    );
+    const targetBox=usableBtnBoxes.find(el=>el.children.length>0)||usableBtnBoxes[0]||qrBar;
+    let entry=document.querySelector("#scg-qr-entry");
+    if(!entry||!targetBox.contains(entry)){
+      entry?.remove();
+      document.querySelector("#scg-qr-host-bar")?.remove();
+      entry=createQuickBarButton();
+      targetBox.appendChild(entry);
+    }
+    const formReady=(document.querySelector("#send_form")?.offsetWidth||getInput()?.offsetWidth||0)>0;
+    if(formReady){
+      const barCs=getComputedStyle(qrBar);
+      const btnCs=getComputedStyle(entry);
+      const barRect=qrBar.getBoundingClientRect();
+      if(barCs.display==="none"||barCs.visibility==="hidden"||btnCs.display==="none"||barRect.height<4){
+        qrBarForceHidden=true;
+        entry.remove();
+      }else{
+        return;
+      }
+    }else{
+      return;
+    }
+  }
+
+  // 当 TT 酒馆或特定美化主题未启用/强制隐藏 #qr--bar 时，直接在输入框正上方挂载独立快捷栏行
+  const point=findAboveInputInsertionPoint();
+  if(!point||!point.parent)return;
+  let hostBar=document.querySelector("#scg-qr-host-bar");
+  if(!hostBar){
+    hostBar=document.createElement("div");
+    hostBar.id="scg-qr-host-bar";
+    hostBar.className="scg-qr-host-bar flex-container flexGap5";
+  }
+  if(hostBar.parentElement!==point.parent||(point.before&&hostBar.nextElementSibling!==point.before&&hostBar!==point.before)){
+    if(point.before&&point.before!==hostBar)point.parent.insertBefore(hostBar,point.before);
+    else if(!hostBar.parentElement)point.parent.prepend(hostBar);
+  }
+  let entry=document.querySelector("#scg-qr-entry");
+  if(!entry||!hostBar.contains(entry)){
+    entry?.remove();
+    hostBar.appendChild(createQuickBarButton());
+  }
+}
+
+function removeQuickBarEntry(){
+  document.querySelector("#scg-qr-entry")?.remove();
+  document.querySelector("#scg-qr-host-bar")?.remove();
+}
+
+/* ==================== 入口 3：悬浮球（仅靠近侧边时自动吸附，中间区域自由停放） ==================== */
+const BALL_SIZE=36;
+const EDGE_SNAP_THRESHOLD=26;
+
+function getSavedFloatPos(){
+  try{
+    const obj=JSON.parse(storageGet(STORAGE.floatPos,"null")||"null");
+    if(obj&&typeof obj==="object")return obj;
+  }catch(e){}
+  return {dock:"right",topRatio:0.62};
+}
+
+function saveFloatPos(pos){
+  storageSet(STORAGE.floatPos,JSON.stringify(pos));
+}
+
+function getViewportSize(){
+  const vw=document.documentElement.clientWidth||window.innerWidth||360;
+  const vh=window.visualViewport?.height||document.documentElement.clientHeight||window.innerHeight||640;
+  return {vw,vh};
+}
+
+function applySavedFloatPos(ball){
+  if(!ball)return;
+  const saved=getSavedFloatPos();
+  const {vw,vh}=getViewportSize();
+  let top=Number.isFinite(saved.top)?saved.top:Math.round(vh*(Number.isFinite(saved.topRatio)?saved.topRatio:0.62));
+  top=Math.max(10,Math.min(vh-BALL_SIZE-10,top));
+  ball.style.top=top+"px";
+  ball.style.bottom="auto";
+
+  if(saved.dock==="left"){
+    ball.dataset.dock="left";
+    ball.style.left="0px";
+    ball.style.right="auto";
+  }else if(saved.dock==="right"){
+    ball.dataset.dock="right";
+    ball.style.left="auto";
+    ball.style.right="0px";
+  }else{
+    ball.dataset.dock="";
+    let left=Number.isFinite(saved.left)?saved.left:Math.round(vw-BALL_SIZE-16);
+    left=Math.max(4,Math.min(vw-BALL_SIZE-4,left));
+    ball.style.left=left+"px";
+    ball.style.right="auto";
+  }
+}
+
+function bindFloatBallEvents(ball){
+  let active=false,dragging=false,pointerId=null;
+  let startX=0,startY=0,startLeft=0,startTop=0;
+
+  const beginDrag=(clientX,clientY)=>{
+    const rect=ball.getBoundingClientRect();
+    startX=clientX;
+    startY=clientY;
+    startLeft=rect.left;
+    startTop=rect.top;
+    active=true;
+    dragging=false;
+  };
+
+  const moveDrag=(clientX,clientY)=>{
+    if(!active)return;
+    const dx=clientX-startX;
+    const dy=clientY-startY;
+    if(!dragging&&Math.hypot(dx,dy)>6){
+      dragging=true;
+      ball.classList.add("scg-ball-dragging");
+    }
+    if(!dragging)return;
+    const {vw,vh}=getViewportSize();
+    const rawLeft=startLeft+dx;
+    const clampedTop=Math.max(8,Math.min(vh-BALL_SIZE-8,startTop+dy));
+    ball.style.top=clampedTop+"px";
+    ball.style.bottom="auto";
+
+    // 仅当拖动至屏幕左右侧边阈值内时直接贴边吸附；在中间任意区域均不强制吸附
+    if(rawLeft<=EDGE_SNAP_THRESHOLD){
+      ball.dataset.dock="left";
+      ball.style.left="0px";
+      ball.style.right="auto";
+    }else if(rawLeft>=vw-BALL_SIZE-EDGE_SNAP_THRESHOLD){
+      ball.dataset.dock="right";
+      ball.style.left="auto";
+      ball.style.right="0px";
+    }else{
+      ball.dataset.dock="";
+      ball.style.left=Math.round(rawLeft)+"px";
+      ball.style.right="auto";
+    }
+  };
+
+  const finishDrag=(cancelled,ev)=>{
+    if(!active)return;
+    const wasDragging=dragging;
+    active=false;
+    dragging=false;
+    pointerId=null;
+    ball.classList.remove("scg-ball-dragging");
+    if(cancelled)return;
+    if(!wasDragging){
+      triggerOpenFromEntry(ev,false);
+      return;
+    }
+    const {vw,vh}=getViewportSize();
+    const rect=ball.getBoundingClientRect();
+    const dock=ball.dataset.dock||"";
+    const finalTop=Math.max(8,Math.min(vh-BALL_SIZE-8,Math.round(rect.top)));
+    const finalLeft=Math.max(0,Math.min(vw-BALL_SIZE,Math.round(rect.left)));
+    saveFloatPos({
+      dock,
+      left:finalLeft,
+      top:finalTop,
+      topRatio:Number((finalTop/Math.max(1,vh)).toFixed(4))
+    });
+  };
+
+  if(window.PointerEvent){
+    ball.addEventListener("pointerdown",e=>{
+      if(e.button!==undefined&&e.button!==0)return;
+      pointerId=e.pointerId;
+      try{ball.setPointerCapture?.(e.pointerId)}catch(err){}
+      beginDrag(e.clientX,e.clientY);
+    });
+    ball.addEventListener("pointermove",e=>{
+      if(!active||e.pointerId!==pointerId)return;
+      moveDrag(e.clientX,e.clientY);
+    });
+    ball.addEventListener("pointerup",e=>{
+      if(!active||e.pointerId!==pointerId)return;
+      try{ball.releasePointerCapture?.(e.pointerId)}catch(err){}
+      finishDrag(false,e);
+    });
+    ball.addEventListener("pointercancel",e=>{
+      if(!active||e.pointerId!==pointerId)return;
+      finishDrag(true,e);
+    });
+  }else{
+    ball.addEventListener("touchstart",e=>{
+      const t=e.touches?.[0];if(!t)return;
+      beginDrag(t.clientX,t.clientY);
+    },{passive:true});
+    ball.addEventListener("touchmove",e=>{
+      if(!active)return;
+      const t=e.touches?.[0];if(!t)return;
+      if(e.cancelable)e.preventDefault();
+      moveDrag(t.clientX,t.clientY);
+    },{passive:false});
+    ball.addEventListener("touchend",e=>finishDrag(false,e),{passive:false});
+    ball.addEventListener("touchcancel",e=>finishDrag(true,e),{passive:true});
+    ball.addEventListener("mousedown",e=>{
+      if(e.button!==0)return;
+      beginDrag(e.clientX,e.clientY);
+      const onMm=ev=>moveDrag(ev.clientX,ev.clientY);
+      const onMu=ev=>{
+        window.removeEventListener("mousemove",onMm,true);
+        window.removeEventListener("mouseup",onMu,true);
+        finishDrag(false,ev);
+      };
+      window.addEventListener("mousemove",onMm,true);
+      window.addEventListener("mouseup",onMu,true);
+    });
+  }
+
+  ball.addEventListener("keydown",e=>{
+    if(e.key==="Enter"||e.key===" ")triggerOpenFromEntry(e,false);
+  });
+}
+
+function ensureFloatBallEntry(){
+  let ball=document.querySelector("#scg-float-ball");
+  const theme=getTheme();
+  if(ball){
+    if(ball.dataset.theme!==theme)ball.dataset.theme=theme;
+    return;
+  }
+  ball=document.createElement("div");
+  ball.id="scg-float-ball";
+  ball.dataset.theme=theme;
+  ball.setAttribute("role","button");
+  ball.setAttribute("tabindex","0");
+  ball.setAttribute("aria-label","剧情选项生成器");
+  ball.setAttribute("title","剧情选项生成器");
+  ball.innerHTML='<i class="fa-solid fa-wand-magic-sparkles"></i>';
+  applySavedFloatPos(ball);
+  bindFloatBallEvents(ball);
+  (document.documentElement||document.body).appendChild(ball);
+}
+
+function removeFloatBallEntry(){
+  document.querySelector("#scg-float-ball")?.remove();
 }
 
 let wandBtnHooked=null;
@@ -1172,9 +1527,11 @@ function syncEntries(){
   injectEntryCompatStyle();
   initSendCleanup();
   hookWandButton();
-  const mode=getEntryMode();
-  if(mode==="wand"||mode==="both")ensureWandEntry();else removeWandEntry();
-  if(mode==="bottom"||mode==="both")ensureBottomEntry();else removeBottomEntry();
+  document.querySelector("#scg-bottom-bar")?.remove();
+  const modes=getEntryModes();
+  if(modes.includes("wand"))ensureWandEntry();else removeWandEntry();
+  if(modes.includes("qr"))ensureQuickBarEntry();else removeQuickBarEntry();
+  if(modes.includes("float"))ensureFloatBallEntry();else removeFloatBallEntry();
 }
 
 let scanScheduled=false;
