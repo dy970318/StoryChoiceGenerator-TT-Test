@@ -1,6 +1,6 @@
 (()=>{
 "use strict";
-console.log("[StoryChoiceGenerator] v1.5.41 Loaded · Multi-Entry (Wand / QuickBar / EdgeSnap FloatBall) · 3-Platform Universal");
+console.log("[StoryChoiceGenerator] v1.5.42 Loaded · Unified List Icon on FloatBall · 3-Platform Universal");
 
 const STORAGE={
   history:"scg-history",
@@ -1494,6 +1494,7 @@ function ensureFloatBallEntry(){
   const theme=getTheme();
   if(ball){
     if(ball.dataset.theme!==theme)ball.dataset.theme=theme;
+    if(!ball.querySelector(".fa-list"))ball.innerHTML='<i class="fa-solid fa-list"></i>';
     return;
   }
   ball=document.createElement("div");
@@ -1503,7 +1504,7 @@ function ensureFloatBallEntry(){
   ball.setAttribute("tabindex","0");
   ball.setAttribute("aria-label","剧情选项生成器");
   ball.setAttribute("title","剧情选项生成器");
-  ball.innerHTML='<i class="fa-solid fa-wand-magic-sparkles"></i>';
+  ball.innerHTML='<i class="fa-solid fa-list"></i>';
   applySavedFloatPos(ball);
   bindFloatBallEvents(ball);
   (document.documentElement||document.body).appendChild(ball);
