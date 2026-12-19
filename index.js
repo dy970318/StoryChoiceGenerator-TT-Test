@@ -1,6 +1,6 @@
 (()=>{
 "use strict";
-console.log("[StoryChoiceGenerator] v1.5.43 Loaded · Smart Prompt Generator & Preset Choice Extractor · 3-Platform Universal");
+console.log("[StoryChoiceGenerator] v1.5.45 Loaded · Strict Post-Prose Choice Widget Filter · 3-Platform Universal");
 
 const STORAGE={
   history:"scg-history",
@@ -439,7 +439,7 @@ function floorFromContext(ctx){
 }
 
 const OPTION_START_RE=/^(?:[-*•]\s*)?(?:\*{1,2})?(?:[①②③④⑤⑥⑦⑧⑨⑩]|[ⅠⅡⅢⅣⅤⅥⅦⅧ]|[A-J][.、)）]|\d{1,2}[.、)）]?)?\s*(?:\*{1,2})?\s*[\[【]([^\]】]+)[\]】]\s*(?:\*{1,2})?/;
-const PLAIN_OPTION_START_RE=/^(?:[-*•]\s*)?(?:\*{1,2})?(?:(?:选项|分支|方案)\s*([一二三四五六七八九十\dA-J]+)\s*[:：.、)）]?|([①②③④⑤⑥⑦⑧⑨⑩]|[ⅠⅡⅢⅣⅤⅥⅦⅧ])|[(\（]?([A-J]|\d{1,2})[.、:：)）])(?:\*{1,2})?\s*(.+)$/;
+const PLAIN_OPTION_START_RE=/^(?:[-*•]\s*)?(?:\*{1,2})?(?:(?:选项|分支|方案|点单笺?)\s*([一二三四五六七八九十\dA-J]+)\s*[:：.、)）|｜]?|([①②③④⑤⑥⑦⑧⑨⑩]|[ⅠⅡⅢⅣⅤⅥⅦⅧ])|[(\（]?([A-J]|\d{1,2})[.、:：)）|｜])\s*(?:\*{1,2})?\s*(.+)$/;
 const CN_NUM_MAP={"两":2,"二":2,"三":3,"四":4,"五":5,"六":6,"七":7,"八":8,"九":9,"十":10};
 const CIRCLED_NUMS="①②③④⑤⑥⑦⑧⑨⑩";
 
@@ -458,44 +458,49 @@ function cleanGeneratedText(raw){
   t=t.replace(/<think>[\s\S]*?<\/think>/gi,"").replace(/<thinking>[\s\S]*?<\/thinking>/gi,"");
   const xmlWrap=t.match(/<(?:options|choices|story_options|action_options|plot_options|branches|剧情选项|行动选项)\b[^>]*>([\s\S]*?)<\/(?:options|choices|story_options|action_options|plot_options|branches|剧情选项|行动选项)>/i);
   if(xmlWrap&&xmlWrap[1]?.trim())t=xmlWrap[1];
-  t=t.replace(/<\/?(?:options|choices|story_options|action_options|plot_options|branches|剧情选项|行动选项)\b[^>]*>/gi,"");
+  t=t.replace(/<summary\b[^>]*>[\s\S]*?<\/summary>/gi,"\n");
+  t=t.replace(/<\/?(?:details|options|choices|story_options|action_options|plot_options|branches|剧情选项|行动选项)\b[^>]*>/gi,"\n");
   t=t.replace(/```[a-zA-Z0-9_-]*\n?/g,"").replace(/```/g,"");
   return t.trim();
 }
 function isHeaderLine(line){
-  return /^(?:#+\s*)?(?:\*{1,2})?[\[【《]?\s*(?:剧情选项|行动选项|分支选项|剧情分支|选项列表|后续选项)\s*[\]】》]?(?:\*{1,2})?\s*[:：]?\s*$/.test(String(line||"").trim());
+  return /^(?:#+\s*)?(?:\*{1,2})?[\[【《]?\s*(?:剧情选项|行动选项|分支选项|剧情分支|选项列表|后续选项|下一杯|下一杯规则|点单笺)\s*[\]】》]?(?:\*{1,2})?\s*[:：]?\s*$/.test(String(line||"").trim());
 }
 function normalizeOption(raw,i){
   let s=String(raw||"").trim();
   const m=s.match(OPTION_START_RE);
   if(m&&!isHeaderLine(s)){
     const label=m[1].trim()||`选项${i+1}`;
-    const content=s.slice(m[0].length).replace(/^[:：\-—\s]+/,"").trim();
+    const content=s.slice(m[0].length).replace(/^[:：|｜\-—\s]+/,"").trim();
     return {id:`${Date.now()}_${i}_${Math.random().toString(36).slice(2)}`,label,content};
   }
   const pm=s.match(PLAIN_OPTION_START_RE);
   if(pm){
     const indexTag=pm[1]||pm[2]||pm[3]||String(i+1);
     const body=String(pm[4]||"").trim();
-    const titleMatch=body.match(/^(?:\*{1,2})?([^：:—\-*\n]{2,10})(?:\*{1,2})?\s*[：:—\-]\s*(.+)$/);
+    // 支持拉刻西斯等预设的“签名｜具体做法”竖线分隔，以及常规冒号/破折号分隔
+    const titleMatch=body.match(/^(?:\*{1,2})?([^：:|｜—\-*\n]{2,14})(?:\*{1,2})?\s*[｜|：:—\-]\s*(.+)$/);
     if(titleMatch&&titleMatch[2]?.trim()){
-      return {id:`${Date.now()}_${i}_${Math.random().toString(36).slice(2)}`,label:titleMatch[1].trim(),content:titleMatch[2].trim()};
+      const rawTitle=titleMatch[1].trim();
+      const label=(/^[A-J]$/i.test(indexTag)&&!rawTitle.toUpperCase().startsWith(indexTag.toUpperCase()))?`${indexTag.toUpperCase()}·${rawTitle}`:rawTitle;
+      return {id:`${Date.now()}_${i}_${Math.random().toString(36).slice(2)}`,label,content:titleMatch[2].trim()};
     }
-    return {id:`${Date.now()}_${i}_${Math.random().toString(36).slice(2)}`,label:`选项${indexTag}`,content:body};
+    const fallbackLabel=/^[A-J]$/i.test(indexTag)?`选项 ${indexTag.toUpperCase()}`:`选项${indexTag}`;
+    return {id:`${Date.now()}_${i}_${Math.random().toString(36).slice(2)}`,label:fallbackLabel,content:body};
   }
   s=s.replace(/^(?:[-*•]\s*)?(?:\*{1,2})?(?:[①②③④⑤⑥⑦⑧⑨⑩]|\d+)[.、)）]?\s*(?:\*{1,2})?\s*/,"");
   const tag=s.match(/^[\[【]([^\]】]+)[\]】]\s*(?:\*{1,2})?/);
   const label=tag?(tag[1].trim()||`选项${i+1}`):`选项${i+1}`;
-  const content=tag?s.slice(tag[0].length).replace(/^[:：\-—\s]+/,"").trim():s;
+  const content=tag?s.slice(tag[0].length).replace(/^[:：|｜\-—\s]+/,"").trim():s;
   return {id:`${Date.now()}_${i}_${Math.random().toString(36).slice(2)}`,label,content};
 }
 function getExpectedCount(t){
   const s=String(t||"");
-  const mRange=s.match(/(?:输出|生成|提供|给出|列出|附上|附带|设计)[^\n。；]{0,12}?([2-9])\s*[-~～至到]\s*([3-9]|10)\s*[个条项种]/);
+  const mRange=s.match(/(?:输出|生成|提供|给出|列出|附上|附带|设计)[^\n。；]{0,12}?([2-9])\s*[-~～至到]\s*([3-9]|10)\s*[个条项种张份]/);
   if(mRange)return Number(mRange[2]);
 
   const explicit=[];
-  for(const m of s.matchAll(/(?:输出|生成|提供|给出|列出|附上|附带|设计)[^\n。；]{0,14}?([2-9]|10|[两二三四五六七八九十])\s*[个条项种][^\n，。；]{0,12}?(?:提案|选项|分支|行动|方向|走向|抉择)/g)){
+  for(const m of s.matchAll(/(?:输出|生成|提供|给出|列出|附上|附带|设计)[^\n。；]{0,14}?([2-9]|10|[两二三四五六七八九十])\s*[个条项种张份][^\n，。；]{0,12}?(?:提案|选项|分支|行动|方向|走向|抉择|点单笺?)/g)){
     const n=parseCnOrDigitCount(m[1]);
     if(n)explicit.push(n);
   }
@@ -511,7 +516,8 @@ function getExpectedCount(t){
   const numMatches=[...s.matchAll(/(?:^|\n)\s*(?:[-*•]\s*)?(?:\*{1,2})?(\d{1,2})[.、)）]\s*(?:\*{1,2})?\s*[\[【][^\]】]+[\]】]/g)].map(m=>Number(m[1]));
   if(numMatches.length&&Math.max(...numMatches)>=2&&Math.max(...numMatches)<=12)return Math.max(...numMatches);
 
-  const letterMatches=[...s.matchAll(/(?:^|\n)\s*(?:[-*•]\s*)?(?:\*{1,2})?([A-J])[.、)）]\s+\S/g)].map(m=>m[1].toUpperCase().charCodeAt(0)-64);
+  // 注意：同时兼容 "A. xxx" 与无空格的 "A.生成推动剧情..."
+  const letterMatches=[...s.matchAll(/(?:^|\n)\s*(?:[-*•]\s*)?(?:\*{1,2})?([A-J])[.、)）]\s*\S/g)].map(m=>m[1].toUpperCase().charCodeAt(0)-64);
   if(letterMatches.length>=2&&Math.max(...letterMatches)>=2&&Math.max(...letterMatches)<=10)return Math.max(...letterMatches);
 
   const bracketLabels=[...new Set([...s.matchAll(/(?:^|\n)\s*(?:[-*•]\s*)?(?:\*{1,2})?(?:[①②③④⑤⑥⑦⑧⑨⑩]|\d{1,2}[.、)）])?\s*(?:\*{1,2})?\s*[\[【]([^\]】]+)[\]】]/g)]
@@ -525,7 +531,6 @@ function parseGenerated(text){
   const lines=cleaned.split(/\n+/).map(x=>x.trim()).filter(Boolean);
   const limit=Math.max(2,getExpectedCount(getTemplate())||6);
 
-  // 优先解析带 [标签] / 【标签】 的标准选项行
   const result=[];
   let current="";
   for(const line of lines){
@@ -542,7 +547,6 @@ function parseGenerated(text){
   const parsedBracketed=result.map(normalizeOption).filter(x=>x.content);
   if(parsedBracketed.length)return parsedBracketed.slice(0,limit);
 
-  // 兼容预设无方括号格式（如 A. xxx / 1. 标题：xxx / 选项一：xxx）
   const plainResult=[];
   let plainCur="";
   for(const line of lines){
@@ -682,13 +686,64 @@ async function generateSmartTemplate(){
 
 /* ==================== 新功能 2：读取当前预设中的剧情选项条目 ==================== */
 const PRESET_PROHIB_RE=/(?:严禁|禁止|不要|不得|切勿|无需|不许|不必)[^\n。；]{0,20}(?:输出|生成|提供|附带|添加|列出|给出)[^\n。；]{0,16}(?:剧情选项|行动选项|分支选项|选项|ABCD|分支)/i;
-const PRESET_DEDICATED_TITLE_RE=/(?:剧情|行动|故事|分支|推进|互动|文末|末尾|结尾|后续|事件|抉择|方向|路线|预设|可选|自由|重roll|reroll)\s*(?:选项|分支|提案|抉择|走向|建议)|(?:选项|分支)\s*(?:生成|模块|系统|栏|列表|提示|规则|要求|格式)|^(?:[\s\W_0-9]*)(?:选项|剧情选项|行动选项|分支|剧情分支|story\s*choices?|story\s*options?|action\s*choices?|action\s*options?|plot\s*options?|plot\s*choices?|choices?|options?)(?:[\s\W_0-9()（）【】\[\]-]*)$/i;
-const PRESET_BUNDLED_TITLE_RE=/状态栏|面板|好感|衣着|小剧场|记忆|摘要|总结|正文|全局|格式|规范|status/i;
+// 仅匹配真正的“正文后选项组件模块”标题，彻底剔除“走向 / 推进 / 路线 / 方向”等用于约束正文主线叙事的词
+const PRESET_DEDICATED_TITLE_RE=/(?:剧情|行动|故事|分支|互动|文末|末尾|结尾|后续|事件|抉择|可选|重roll|reroll)\s*(?:选项|分支|提案|点单笺?)|(?:选项|分支)\s*(?:生成|模块|组件|系统|栏|列表|提示|规则|要求|格式)|点单笺|下一杯|^(?:[\s\W_0-9]*)(?:选项|剧情选项|行动选项|分支选项|剧情分支|行动分支|story\s*choices?|story\s*options?|action\s*choices?|action\s*options?|plot\s*options?|plot\s*choices?|choices?|options?)(?:[\s\W_0-9()（）【】\[\]-]*)$/i;
+const PRESET_BUNDLED_TITLE_RE=/状态栏|面板|好感|衣着|小剧场|记忆|摘要|总结|正文|全局|流程|骨架|总控|编排|顺序|格式|规范|status/i;
+const PRESET_CHOICE_VAR_NAME_RE=/^(?:[\s\W_0-9]*)(?:(?:剧情|行动|故事|分支|互动|文末|末尾|结尾|后续|抉择)?(?:选项|分支|提案|点单笺?)|下一杯|options?|choices?|branches|story_?options?|action_?options?|plot_?options?)(?:[\s\W_0-9]*)$/i;
+// 显式排除约束正文叙事主线/感情线/文风节奏的条目（如拉刻西斯的“剧情走向·成长与感情并重 / 事业成长线 / 感情线”）
+const PRESET_PROSE_DIRECTION_RE=/剧情走向|故事走向|叙事走向|感情走向|发展走向|剧情节奏|叙事节奏|推进节奏|感情线|事业.*线|成长线|主线|支线|文风|文笔|笔触|修辞|描写|人设|世界观|叙事视角|第一人称|第二人称|第三人称|字数|篇幅|防抢话|防神转折/i;
 
-function cleanPresetEjsAndMacros(raw){
+function parseStSetVarMacros(raw){
+  const text=String(raw||"");
+  const list=[];
+  let i=0;
+  const n=text.length;
+  while(i<n){
+    const idx=text.indexOf("{{",i);
+    if(idx<0)break;
+    const headMatch=text.slice(idx).match(/^\{\{\s*(set(?:global)?var|add(?:global)?var)\s*::\s*([^:}]+?)\s*::/i);
+    if(!headMatch){
+      i=idx+2;
+      continue;
+    }
+    const macroType=headMatch[1].toLowerCase();
+    const varName=headMatch[2].trim();
+    const valStart=idx+headMatch[0].length;
+    let depth=1;
+    let j=valStart;
+    while(j<n-1&&depth>0){
+      const two=text.slice(j,j+2);
+      if(two==="{{"){
+        depth++;
+        j+=2;
+      }else if(two==="}}"){
+        depth--;
+        if(depth===0)break;
+        j+=2;
+      }else{
+        j++;
+      }
+    }
+    if(depth===0){
+      list.push({
+        type:macroType,
+        varName,
+        value:text.slice(valStart,j),
+        start:idx,
+        end:j+2
+      });
+      i=j+2;
+    }else{
+      i=valStart;
+    }
+  }
+  return list;
+}
+
+function stripEjsAndSimpleMacros(raw){
   let s=String(raw||"").replace(/\r/g,"");
   s=s.replace(/\{\{\/\/[\s\S]*?\}\}/g,"");
-  s=s.replace(/\{\{(?:set|add|inc|dec|flush)(?:global)?var::[^}]*\}\}/gi,"");
+  s=s.replace(/\{\{(?:inc|dec|flush)(?:global)?var::[^}]*\}\}/gi,"");
   s=s.replace(/\{\{trim\}\}/gi,"");
   if(s.includes("<%")&&s.includes("%>")){
     const parts=s.split(/<%[-_=]?\s*\}?\s*else(?:\s+if\s*\([^)]*\))?\s*\{?\s*[-_]?%>/);
@@ -707,85 +762,191 @@ function cleanPresetEjsAndMacros(raw){
   return s.replace(/\n[ \t]*\n(?:[ \t]*\n)+/g,"\n\n").trim();
 }
 
+function cleanPresetEjsAndMacros(raw){
+  let s=String(raw||"").replace(/\r/g,"");
+  s=s.replace(/\{\{\/\/[\s\S]*?\}\}/g,"");
+  const setVars=parseStSetVarMacros(s);
+  if(setVars.length){
+    const pieces=[];
+    let last=0;
+    for(const sv of setVars){
+      pieces.push(s.slice(last,sv.start));
+      const val=stripEjsAndSimpleMacros(sv.value);
+      if(val.length>24||val.includes("\n")){
+        pieces.push("\n"+val+"\n");
+      }
+      last=sv.end;
+    }
+    pieces.push(s.slice(last));
+    s=pieces.join("");
+  }
+  return stripEjsAndSimpleMacros(s);
+}
+
 function extractPresetChoiceSubBlock(text){
   const xmlMatch=text.match(/(<(?:options|choices|story_options|action_options|plot_options|branches|剧情选项|行动选项)\b[^>]*>[\s\S]*?<\/(?:options|choices|story_options|action_options|plot_options|branches|剧情选项|行动选项)>)/i);
   if(xmlMatch){
     let block=xmlMatch[1].trim();
     const before=text.slice(0,xmlMatch.index).trimEnd();
+    const after=text.slice(xmlMatch.index+xmlMatch[0].length).trim();
     const lastPara=before?before.split(/\n\s*\n/).pop().trim():"";
-    if(lastPara&&lastPara.length<240&&/选项|分支|提案|choice|option/i.test(lastPara)&&!/<status|状态栏|好感度/i.test(lastPara)){
-      block=lastPara+"\n"+block;
+    if(lastPara&&lastPara.length<360&&/选项|分支|提案|点单|下一杯|规则|choice|option/i.test(lastPara)&&!/<status|状态栏|好感度/i.test(lastPara)){
+      block=lastPara+"\n\n"+block;
+    }
+    if(after&&/^(?:生成)?规则\s*[:：]/.test(after)&&!/<(?:status|状态|summary|小剧场)\b/i.test(after)){
+      const ruleSection=after.split(/\n\s*\n(?=\[|<)/)[0].trim();
+      if(ruleSection&&ruleSection.length<1200)block=block+"\n"+ruleSection;
     }
     return block;
   }
   const mdMatch=text.match(/(?:^|\n)(#{1,4}\s*[^\n]*(?:剧情选项|行动选项|分支选项|末尾选项|后续选项|互动选项|故事选项|行动建议|剧情分支|选项格式|选项要求)[^\n]*\n[\s\S]*?)(?=\n#{1,4}\s+[^\n]*|\n<(?:status|状态|thinking|cot|summary|theatre|小剧场)\b|$)/i);
   if(mdMatch&&mdMatch[1].trim().length>=25)return mdMatch[1].trim();
 
-  const brMatch=text.match(/(?:^|\n)([\[【《]\s*(?:剧情选项|行动选项|分支选项|末尾选项|后续选项|互动选项|选项模块|剧情分支)\s*[\]】》][\s\S]*?)(?=\n[\[【《]\s*(?:状态|角色状态|好感|记忆|摘要|小剧场|思维链|正文|系统)\s*[\]】》]|\n<(?:status|状态|summary|小剧场)\b|$)/i);
+  const brMatch=text.match(/(?:^|\n)([\[【《]\s*(?:剧情选项|行动选项|分支选项|末尾选项|后续选项|互动选项|选项模块|剧情分支|下一杯规则)\s*[\]】》][\s\S]*?)(?=\n[\[【《]\s*(?:状态|角色状态|好感|记忆|摘要|小剧场|思维链|正文|系统)\s*[\]】》]|\n<(?:status|状态|summary|小剧场)\b|$)/i);
   if(brMatch&&brMatch[1].trim().length>=25)return brMatch[1].trim();
 
   return null;
 }
 
-function analyzePresetEntryForChoices(entry){
-  if(!entry||entry.marker)return null;
-  const name=String(entry.name||entry.identifier||"").trim();
-  const cleaned=cleanPresetEjsAndMacros(entry.content||"");
-  if(cleaned.length<16)return null;
+function isPureLayoutSkeleton(rawContent,cleaned){
+  const raw=String(rawContent||"");
+  const getVars=[...raw.matchAll(/\{\{\s*get(?:global)?var\s*::\s*([^}]+?)\s*\}\}/gi)];
+  const strippedNoGetVar=cleaned
+    .replace(/\{\{\s*get(?:global)?var\s*::[^}]*\}\}/gi,"")
+    .replace(/<\/?[a-zA-Z0-9_-]+>/g,"")
+    .replace(/\.\.\./g,"")
+    .trim();
+  if(getVars.length>=4){
+    const hasOwnOptionItems=/(?:^|\n)\s*(?:[-*•]\s*)?(?:\*{1,2})?(?:[①②③④⑤⑥⑦⑧⑨⑩]|[A-H][.、)）]\s*\S|选项[一二三四五六1-6])/.test(strippedNoGetVar);
+    const hasOwnOptionXml=/<(?:options|choices|story_options|action_options|plot_options|branches|剧情选项|行动选项)\b/i.test(raw);
+    if(!hasOwnOptionItems&&!hasOwnOptionXml)return true;
+  }
+  return false;
+}
 
-  if(/思维链|\bcot\b|thinking|破限|jailbreak/i.test(name)&&!/选项|分支|choice|option/i.test(name))return null;
-  if(/(?:禁止|关闭|禁用|取消|不输出)\s*(?:剧情|文末|末尾)?(?:选项|分支)/i.test(name))return null;
+function evaluateCandidateBody(name,cleaned,meta){
+  if(!cleaned||cleaned.length<16)return null;
+  if(/思维链|\bcot\b|thinking|破限|jailbreak/i.test(name)&&!/选项|分支|点单|下一杯|choice|option/i.test(name))return null;
+  if(/(?:禁止|关闭|禁用|取消|不输出)\s*(?:剧情|文末|末尾|行动)?(?:选项|分支)/i.test(name))return null;
   if(/<thinking>/i.test(cleaned)&&/(?:挑选|选出|选择)[^\n。]{0,12}(?:一个|一条|最佳)[^\n。]{0,15}(?:写入正文|展开)/.test(cleaned))return null;
 
-  const multiItems=(cleaned.match(/(?:^|\n)\s*(?:[-*•]\s*)?(?:\*{1,2})?(?:[①②③④⑤⑥⑦⑧⑨⑩]|[ⅠⅡⅢⅣⅤⅥ]|[1-9][.、)）]|[A-H][.、)）]|选项[一二三四五六1-6])/g)||[]).length>=2;
-  const bracketItems=(cleaned.match(/(?:^|\n)\s*(?:[-*•]\s*)?(?:[①②③④⑤⑥⑦⑧⑨⑩]|\d+[.、)）]?)?\s*[\[【][^\]】]{1,12}[\]】]/g)||[]).length>=2;
-  const xmlTag=/<(?:options|choices|story_options|action_options|plot_options|剧情选项|行动选项)\b/i.test(cleaned);
-  const choiceKw=/剧情选项|行动选项|分支选项|末尾选项|文末选项|结尾选项|后续选项|互动选项|故事选项|剧情分支|命运分支|行动分支|行动提案|剧情提案|下一步行动|story\s*options?|story\s*choices?|plot\s*options?|action\s*choices?/i.test(cleaned);
-  const genPhrase=/(?:生成|输出|提供|给出|列出|附上|附带)[^\n。；]{0,18}(?:[2-9两二三四五六七八九十]\s*[个条项种]|若干)?[^\n。；]{0,12}(?:选项|分支|行动方向|提案)/.test(cleaned);
+  const textForMatch=cleaned.replace(/\{\{\s*get(?:global)?var\s*::[^}]*\}\}/gi,"");
+  const isProseDirection=PRESET_PROSE_DIRECTION_RE.test(name)||(meta.varName&&PRESET_PROSE_DIRECTION_RE.test(meta.varName));
 
-  if(PRESET_PROHIB_RE.test(cleaned)&&!(bracketItems||xmlTag))return null;
+  // 真正的“文末选项组件模块”必须具备明确的选项列表结构特征或文末生成选项指令！
+  // 注意：绝不把普通的 "1. xxx 2. xxx 3. xxx" 数字规则列表当成选项特征（正文约束条目大量使用 1. 2. 3. 列规则）。
+  const xmlTag=/<(?:options|choices|story_options|action_options|plot_options|branches|剧情选项|行动选项)\b/i.test(textForMatch);
+  const bracketItems=(textForMatch.match(/(?:^|\n)\s*(?:[-*•]\s*)?(?:[①②③④⑤⑥⑦⑧⑨⑩]|[A-J][.、)）]|\d{1,2}[.、)）])?\s*(?:\*{1,2})?\s*[\[【][^\]】]{1,14}[\]】]\s*\S/g)||[]).length>=2;
+  const circledItems=(textForMatch.match(/(?:^|\n)\s*(?:[-*•]\s*)?(?:\*{1,2})?[①②③④⑤⑥⑦⑧⑨⑩]\s*\S/g)||[]).length>=2;
+  const letterOrNamedItems=(textForMatch.match(/(?:^|\n)\s*(?:[-*•]\s*)?(?:\*{1,2})?(?:[A-H][.、)）]\s*\S|选项\s*[一二三四五六1-6A-F]\s*[:：.、)）])/g)||[]).length>=2;
+  const hasOptionListStructure=xmlTag||bracketItems||circledItems||letterOrNamedItems;
 
-  const titleDedicated=PRESET_DEDICATED_TITLE_RE.test(name);
-  const titleHasOption=/选项|分支|提案|抉择|choices?|options?/i.test(name);
-  const hasUnrelated=PRESET_BUNDLED_TITLE_RE.test(name)||/<status>|好感度\s*[:：]|衣着\s*[:：]|当前地点\s*[:：]/i.test(cleaned);
+  const hasPostProseGenInstruction=
+    /(?:正文|回复|故事|章节|叙事|输出)(?:结束|之后|末尾|结尾|最后|完毕|后)[^\n。；]{0,24}(?:给出|输出|生成|提供|列出|附带|附上)[^\n。；]{0,18}(?:选项|分支|提案|点单笺|行动)/i.test(textForMatch)
+    ||/(?:给出|输出|生成|提供|列出|附带|附上)\s*(?:[2-9]|10|[两二三四五六七八九十])\s*[个条项种张份][^\n。；]{0,14}(?:剧情选项|行动选项|分支选项|剧情分支|行动分支|行动提案|剧情提案|下一步行动|点单笺|可供[^\n，。]{0,8}选择)/i.test(textForMatch)
+    ||/供\s*(?:\{\{user\}\}|<user>|玩家|用户|读者|夜客|你)\s*(?:选择|抉择|挑|点单|参考)/i.test(textForMatch);
+
+  if(PRESET_PROHIB_RE.test(textForMatch)&&!hasOptionListStructure)return null;
+
+  // 核心准入门槛：既没有选项模板列表结构（XML标签 / ①[标签] / A.B.C. / 选项一二），也没有“在正文后生成N个选项供玩家选择”指令的条目，一律判定为正文约束条目并排除！
+  if(!hasOptionListStructure&&!hasPostProseGenInstruction)return null;
+
+  // 若条目名或变量名明确属于“剧情走向 / 感情线 / 事业线 / 文风节奏”等正文走向控制，除非内部真的嵌了 <options>/<branches> 或 [标签] 选项列表，否则一律排除
+  if(isProseDirection&&!(xmlTag||bracketItems||hasPostProseGenInstruction))return null;
+
+  const titleDedicated=!isProseDirection&&PRESET_DEDICATED_TITLE_RE.test(name);
+  const titleHasOption=!isProseDirection&&/选项|分支|提案|点单|下一杯|choices?|options?|branches/i.test(name);
+  const varDedicated=!isProseDirection&&Boolean(meta.varName&&PRESET_CHOICE_VAR_NAME_RE.test(meta.varName));
+  const choiceKw=/剧情选项|行动选项|分支选项|末尾选项|文末选项|结尾选项|后续选项|互动选项|故事选项|剧情分支|行动分支|行动提案|剧情提案|下一步行动|点单笺|下一杯规则|story\s*options?|story\s*choices?|plot\s*options?|action\s*choices?/i.test(textForMatch);
+  const hasUnrelated=(!varDedicated&&PRESET_BUNDLED_TITLE_RE.test(name))||/<status>|好感度\s*[:：]|衣着\s*[:：]|当前地点\s*[:：]/i.test(textForMatch);
 
   let score=0;
+  if(varDedicated)score+=85;
   if(titleDedicated)score+=60;
-  else if(titleHasOption)score+=30;
-  if(choiceKw)score+=30;
-  if(genPhrase)score+=25;
-  if(bracketItems)score+=35;
-  else if(multiItems)score+=20;
-  if(xmlTag)score+=25;
+  else if(titleHasOption)score+=25;
+  if(choiceKw)score+=25;
+  if(xmlTag)score+=40;
+  if(bracketItems)score+=40;
+  else if(circledItems||letterOrNamedItems)score+=30;
+  if(hasPostProseGenInstruction)score+=35;
 
-  if(cleaned.length<35&&!(multiItems||genPhrase))return null;
-  if(score<45)return null;
+  if(textForMatch.length<35&&!(hasOptionListStructure||hasPostProseGenInstruction))return null;
+  if(score<55)return null;
 
-  let extractedContent=cleaned;
-  let isSubBlock=false;
-  if(hasUnrelated||(!titleDedicated&&cleaned.length>700)){
-    const sub=extractPresetChoiceSubBlock(cleaned);
+  let extractedContent=cleaned.replace(/\{\{\s*get(?:global)?var\s*::[^}]*\}\}/gi,"").trim();
+  let isSubBlock=Boolean(meta.fromSetVar&&meta.totalSetVars>1);
+  if(hasUnrelated||(!titleDedicated&&!varDedicated&&extractedContent.length>750)){
+    const sub=extractPresetChoiceSubBlock(extractedContent);
     if(sub){
       extractedContent=sub;
       isSubBlock=true;
-    }else if(!titleDedicated&&cleaned.length>1200){
+    }else if(!titleDedicated&&!varDedicated&&extractedContent.length>1200){
       return null;
     }
   }
 
-  if(entry.inOrder)score+=18;
-  if(entry.enabled)score+=22;
-  if(!isSubBlock&&titleDedicated)score+=15;
+  if(meta.inOrder)score+=18;
+  if(meta.enabled)score+=22;
+  if(!isSubBlock&&(titleDedicated||varDedicated))score+=15;
+
+  const displayName=meta.varName&&!name.includes(meta.varName)
+    ?`${name}（变量：${meta.varName}）`
+    :(name||meta.varName||"未命名预设条目");
 
   return {
-    id:String(entry.identifier||name),
-    name:name||"未命名预设条目",
-    enabled:Boolean(entry.enabled),
-    inOrder:Boolean(entry.inOrder),
+    id:meta.id,
+    name:displayName,
+    enabled:Boolean(meta.enabled),
+    inOrder:Boolean(meta.inOrder),
     isSubBlock,
     score,
     content:extractedContent
   };
+}
+
+function analyzePresetEntryForChoices(entry){
+  if(!entry||entry.marker)return [];
+  const raw=String(entry.content||"");
+  const entryName=String(entry.name||entry.identifier||"").trim();
+  const baseId=String(entry.identifier||entryName);
+  const results=[];
+
+  // 1. 优先检查条目内是否通过 {{setvar::行动选项::...}} 定义了选项模块变量（完美支持拉刻西斯及多变量打包条目）
+  const setVars=parseStSetVarMacros(raw);
+  if(setVars.length){
+    for(let idx=0;idx<setVars.length;idx++){
+      const sv=setVars[idx];
+      const innerCleaned=cleanPresetEjsAndMacros(sv.value);
+      if(innerCleaned.length<20)continue;
+      const cand=evaluateCandidateBody(entryName,innerCleaned,{
+        id:`${baseId}::var::${sv.varName||idx}`,
+        varName:sv.varName,
+        fromSetVar:true,
+        totalSetVars:setVars.length,
+        inOrder:entry.inOrder,
+        enabled:entry.enabled
+      });
+      if(cand)results.push(cand);
+    }
+    // 如果已经从该条目的 setvar 中精准提取出了选项定义，直接返回，不再重复扫描外层空壳
+    if(results.length)return results;
+  }
+
+  // 2. 排除纯排版调度骨架条目（例如拉刻西斯的 [创作流程与格式]，里面全是 {{getvar::xxx}}）
+  const cleaned=cleanPresetEjsAndMacros(raw);
+  if(isPureLayoutSkeleton(raw,cleaned))return [];
+
+  // 3. 常规预设条目评估
+  const cand=evaluateCandidateBody(entryName,cleaned,{
+    id:baseId,
+    varName:"",
+    fromSetVar:false,
+    totalSetVars:0,
+    inOrder:entry.inOrder,
+    enabled:entry.enabled
+  });
+  if(cand)results.push(cand);
+  return results;
 }
 
 async function collectActivePresetData(){
@@ -822,19 +983,16 @@ async function collectActivePresetData(){
   const rawEntries=[];
   if(oai&&Array.isArray(oai.prompts)&&oai.prompts.length){
     const orderMap=new Map();
-    // 1. 优先读取界面已渲染的 #prompt_manager_list 实时启用状态
     const domItems=document.querySelectorAll("#prompt_manager_list [data-pm-identifier]");
     if(domItems.length){
       domItems.forEach(li=>{
         const id=li.getAttribute("data-pm-identifier");
         if(!id)return;
         const disabled=li.classList.contains("completion_prompt_manager_prompt_disabled")
-          ||Boolean(li.querySelector(".fa-toggle-off"))
-          &&!li.querySelector(".fa-toggle-on");
+          ||(Boolean(li.querySelector(".fa-toggle-off"))&&!li.querySelector(".fa-toggle-on"));
         orderMap.set(id,{inOrder:true,enabled:!disabled});
       });
     }
-    // 2. 回退读取 prompt_order 配置表
     if(!orderMap.size&&Array.isArray(oai.prompt_order)){
       const charId=Number(ctx?.characterId);
       let bucket=null;
@@ -855,7 +1013,6 @@ async function collectActivePresetData(){
       if(!p||p.marker)continue;
       const id=String(p.identifier||p.name||"");
       const meta=orderMap.get(id);
-      // 如果存在明确激活列表（orderMap），优先信任列表内的条目；未放入列表的池内条目设为 unlinked 降权备选
       const inOrder=meta?true:(!orderMap.size);
       const enabled=meta?meta.enabled:(orderMap.size?false:p.enabled!==false);
       rawEntries.push({
@@ -869,7 +1026,6 @@ async function collectActivePresetData(){
     }
   }
 
-  // Text Completion / Instruct 模式兜底支持
   if(!rawEntries.length){
     const inst=ctx?.powerUserSettings?.instruct||window.instruct_preset;
     if(inst&&typeof inst==="object"){
@@ -904,11 +1060,10 @@ async function extractChoicePromptFromCurrentPreset(){
     }
 
     const candidates=rawEntries
-      .map(analyzePresetEntryForChoices)
+      .flatMap(analyzePresetEntryForChoices)
       .filter(Boolean)
       .sort((a,b)=>b.score-a.score);
 
-    // 按提取出的内容去重（防止个别预设存在同名同内容的冗余副本）
     const unique=[];
     const seenContent=new Set();
     for(const c of candidates){
@@ -956,7 +1111,7 @@ function applyExtractedPresetCandidate(cand,presetName,allCandidates,announceToa
   const src=document.querySelector("#scg-tpl-source-text");
   if(src)src.textContent=formatTemplateSourceLabel();
 
-  const extraNote=cand.isSubBlock?"（已从混合条目自动截取选项段落）":(!cand.enabled?"（预设内当前未启用）":"");
+  const extraNote=cand.isSubBlock?"（已自动解包提取选项模块）":(!cand.enabled?"（预设内当前未启用）":"");
   const multiNote=allCandidates.length>1?` · 共检测到 ${allCandidates.length} 个相关条目，可点击下方标签切换`:"";
   lastPresetScan={
     checked:true,
@@ -1420,17 +1575,18 @@ function extractExistingOptions(msgs){
   const found=[];
   for(const m of msgs||[]){
     const raw=String(m?.mes||"").replace(/\r/g,"");
-    const xmlBlocks=[...raw.matchAll(/<(?:options|choices|story_options|action_options|plot_options)\b[^>]*>([\s\S]*?)<\/(?:options|choices|story_options|action_options|plot_options)>/gi)];
+    const xmlBlocks=[...raw.matchAll(/<(?:options|choices|story_options|action_options|plot_options|branches)\b[^>]*>([\s\S]*?)<\/(?:options|choices|story_options|action_options|plot_options|branches)>/gi)];
     for(const xb of xmlBlocks){
-      for(const line of xb[1].split(/\n+/).map(x=>x.trim()).filter(Boolean)){
+      const inner=xb[1].replace(/<summary\b[^>]*>[\s\S]*?<\/summary>/gi,"\n").replace(/<\/?details\b[^>]*>/gi,"\n");
+      for(const line of inner.split(/\n+/).map(x=>x.trim()).filter(Boolean)){
         if(OPTION_START_RE.test(line)||PLAIN_OPTION_START_RE.test(line))found.push(line);
       }
     }
-    const text=raw.replace(/<[^>]+>/g," ");
+    const text=raw.replace(/<summary\b[^>]*>[\s\S]*?<\/summary>/gi," ").replace(/<[^>]+>/g," ");
     const lines=text.split(/\n+/).map(x=>x.trim()).filter(Boolean);
     let inBlock=false;
     for(const line of lines){
-      if(/^[\[【]\s*(?:剧情选项|行动选项|分支选项)\s*[\]】]/.test(line)){inBlock=true;continue}
+      if(/^[\[【]\s*(?:剧情选项|行动选项|分支选项|下一杯)\s*[\]】]/.test(line)){inBlock=true;continue}
       if(inBlock&&(OPTION_START_RE.test(line)||PLAIN_OPTION_START_RE.test(line))){found.push(line);continue}
       if(inBlock&&found.length&&/^(?:[\[【](?:状态|角色状态|摘要|系统|时间))/.test(line))inBlock=false;
     }
@@ -1458,7 +1614,9 @@ function generatePrompt(ctx){
     return `【第 ${Math.max(1,(chat.length-msgs.length)+i+1)} 层｜${role}】\n${m?.mes||""}`;
   }).join("\n\n");
   const n=getExpectedCount(rawTemplate);
-  const hasBracketFormat=/[\[【][^\]】]{1,12}[\]】]/.test(rawTemplate.replace(/[\[【]\s*剧情选项\s*[\]】]/g,""));
+  const strippedHeaders=rawTemplate.replace(/[\[【]\s*(?:剧情选项|行动选项|下一杯规则|格式)\s*[\]】]/g,"");
+  const hasBracketFormat=/[\[【][^\]】]{1,12}[\]】]/.test(strippedHeaders);
+  const hasLetterFormat=/(?:^|\n)\s*(?:[-*•]\s*)?(?:\*{1,2})?[A-J][.、)）]\s*\S/.test(rawTemplate)||/A-F\s*的编号/.test(rawTemplate);
   const existing=extractExistingOptions(msgs);
   const angles=[
     "优先寻找当前剧情中尚未被利用的人际互动、环境细节或潜在线索，从不同切入口推动局势",
@@ -1471,7 +1629,9 @@ function generatePrompt(ctx){
   const exclusion=existing.length?`\n\n【已有剧情选项｜仅用于避重，禁止复用】\n以下是当前正文中已经由预设生成过的剧情选项。它们不是本次生成的答案，而是“已经看过的方案”。\n${existing.map((x,i)=>`${i+1}. ${x}`).join("\n")}\n\n避重要求：\n- 不得照搬上述任何选项，也不得只替换几个词后输出近似版本。\n- 每个新选项都必须改变“核心行动”或“剧情切入点”，与已有选项形成实质性的不同。\n- 如果已有选项已经覆盖某个明显的行动方向，本次生成应主动绕开该方向，寻找其他合理路径。\n- 即使选项类型相同，也必须提供不同的行动目标、对象、方式或切入点。\n- 只有在剧情逻辑确实只能如此时才允许接近已有方案；正常情况下宁可选择次优但合理的替代路径，也不要重复。`:"";
   const formatExecHint=hasBracketFormat
     ?`严格按照上述模板中的选项要求生成 ${n} 个选项；保留每个选项的编号和 [类型] 标签，以便插件识别。`
-    :`严格遵循上述模板的内容方向与约束生成 ${n} 个选项；每条请统一按“①[简短类型] 具体选项内容”的格式逐行输出，以便插件识别。`;
+    :hasLetterFormat
+      ?`严格遵循上述模板的规则与 A～${String.fromCharCode(64+Math.min(10,n))} 编号格式生成 ${n} 个选项（每条独占一行，如“A. 简短签名｜具体行动描述”），直接输出选项列表，以便插件逐条识别。`
+      :`严格遵循上述模板的内容方向与约束生成 ${n} 个选项；每条请统一按“①[简短类型] 具体选项内容”的格式逐行输出，以便插件识别。`;
   return `${template}\n\n【本插件的定位：独立重Roll / 备选选项】\n当前楼层正文已经结束。本次任务不是续写故事正文，而是基于上述规则独立生成剧情选项列表（若正文中已有预设生成的选项，则进行差异化重Roll）。\n${angle}\n${exclusion}\n\n执行要求：${formatExecHint}严禁续写正文、状态栏或小剧场，不要添加解释、前言或行动结果。\n\n当前剧情：\n${story}`;
 }
 
