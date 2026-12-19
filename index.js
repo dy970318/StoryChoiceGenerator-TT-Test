@@ -1,8 +1,20 @@
 (()=>{
 "use strict";
-console.log("[StoryChoiceGenerator] v1.5.38 Loaded · TT compatibility · selection copy fix");
+console.log("[StoryChoiceGenerator] v1.5.40 Loaded · PC/Mobile Local & TT Universal");
 
-const STORAGE={history:"scg-history",template:"scg-prompt-template",theme:"scg-theme",apiProfiles:"scg-api-profiles",apiMode:"scg-api-mode",activeApi:"scg-active-api",readFloors:"scg-read-floors",historyLimit:"scg-history-limit",historyFloorGap:"scg-history-floor-gap"};
+const STORAGE={
+  history:"scg-history",
+  template:"scg-prompt-template",
+  theme:"scg-theme",
+  apiProfiles:"scg-api-profiles",
+  apiMode:"scg-api-mode",
+  activeApi:"scg-active-api",
+  readFloors:"scg-read-floors",
+  historyLimit:"scg-history-limit",
+  historyFloorGap:"scg-history-floor-gap",
+  entryMode:"scg-entry-mode"
+};
+
 const PREVIOUS_DEFAULT_TEMPLATE=`[剧情选项]
 ①[顺势而为] 自然延续：沿着当前剧情最自然的因果关系继续发展。优先考虑人物此刻最可能产生的念头、反应与行动，让故事在不刻意制造戏剧冲突的情况下继续向前。
 ②[主动介入] 改变局面：让人物主动改变当前局面。可以采取调查、交涉、试探、争取、对抗、协助等行动，使角色从事件的参与者转变为局势的推动者。
@@ -28,6 +40,7 @@ const PREVIOUS_DEFAULT_TEMPLATE=`[剧情选项]
 ④[快速推进] 具体行动提案
 ⑤[剧情转折] 具体行动提案
 ⑥[情感升温] 具体行动提案`;
+
 const LEGACY_DEFAULT_TEMPLATE=`[剧情选项]
 ①[本真] {{生成推动剧情向最合理的情况发展的行动选项}}
 ②[行动] {{主动对外采取行为；改变局势、推进事件、与他人互动}}
@@ -43,6 +56,7 @@ const LEGACY_DEFAULT_TEMPLATE=`[剧情选项]
 - 仅描述行动，不呈现结果，保持悬念
 - 六个选项在动机、情绪层级和走向上不得重复
 - [暧昧]选项的行为尺度，必须严格适配当前角色间的关系阶段，不得在角色间未确立浪漫关系或产生明显的暧昧感情时出现明显OOC的越界行为。`;
+
 const PREVIOUS_LENS_TEMPLATE=`[剧情选项]
 ①[细节放大] 从当前场景中挑选一个容易被忽略的微小细节，例如手势、停顿、视线、声响或物品状态。围绕它设计一个值得继续描写的片段，让细节自然显露人物状态或场景质感，不要凭空赋予它重大意义。
 ②[潜台词层] 以一段尚未说透的交流为入口。设计人物如何借助措辞、沉默、答非所问、话题转移或语气变化表达真正关心的事情；不要直接替人物解释或揭穿潜台词。
@@ -67,6 +81,7 @@ const PREVIOUS_LENS_TEMPLATE=`[剧情选项]
 ④[空间关系] 具体片段提案
 ⑤[感官切片] 具体片段提案
 ⑥[形式变奏] 具体片段提案`;
+
 const DEFAULT_TEMPLATE=`[剧情选项]
 ①[未竟之事] 梳理当前故事中尚未完成的目标、任务、约定、计划或悬而未决的问题。思考哪些事情已经具备继续发展的条件，哪些被搁置的事件可能重新进入人物的生活。优先处理已有剧情留下的延续空间，不要无视尚未解决的重要事项，凭空开启无关的新事件。
 ②[人物博弈] 从人物之间不同的立场、利益、欲望和判断出发，寻找能够产生互动与碰撞的情境。可以涉及合作、竞争、试探、谈判、隐瞒、争夺或相互利用。人物不必始终保持一致，也不必为了推动剧情而突然改变立场。让各自的选择与利益自然形成新的局面。
@@ -96,36 +111,53 @@ const DEFAULT_TEMPLATE=`[剧情选项]
 ④[暗流涌动] 具体剧情提案
 ⑤[意外变量] 具体剧情提案
 ⑥[远景展开] 具体剧情提案`;
-function migrateLegacyTemplate(){
-  const saved=localStorage.getItem(STORAGE.template);
-  // 仅升级插件已知的内置旧模板；用户自行编写的模板不做覆盖。
-  if(saved===LEGACY_DEFAULT_TEMPLATE||saved===PREVIOUS_DEFAULT_TEMPLATE)localStorage.setItem(STORAGE.template,DEFAULT_TEMPLATE);
+
+function storageGet(key,fallback=null){
+  try{const v=localStorage.getItem(key);return v===null?fallback:v}catch(e){return fallback}
+}
+function storageSet(key,val){
+  try{localStorage.setItem(key,String(val))}catch(e){}
+}
+function storageRemove(key){
+  try{localStorage.removeItem(key)}catch(e){}
 }
 
 let choices=[],selected=[],generating=false,currentHistory=0,currentPage="main";
+let lastStatusText="等待生成...";
 const DEFAULT_READ_FLOORS=10, DEFAULT_HISTORY_LIMIT=20, DEFAULT_HISTORY_FLOOR_GAP=10;
 
-function getHistory(){try{return JSON.parse(localStorage.getItem(STORAGE.history)||"[]")}catch(e){return []}}
-function getHistoryLimit(){const n=Number(localStorage.getItem(STORAGE.historyLimit)||DEFAULT_HISTORY_LIMIT);return Number.isFinite(n)&&n>0?n:DEFAULT_HISTORY_LIMIT}
-function getHistoryFloorGap(){const n=Number(localStorage.getItem(STORAGE.historyFloorGap)||DEFAULT_HISTORY_FLOOR_GAP);return Number.isFinite(n)&&n>0?n:DEFAULT_HISTORY_FLOOR_GAP}
-function setHistory(h){const limit=getHistoryLimit();localStorage.setItem(STORAGE.history,JSON.stringify(h.slice(0,limit)))}
 function migrateLegacyTemplate(){
-  const saved=localStorage.getItem(STORAGE.template);
-  // 只升级插件已知的旧内置模板；用户自行编写的自定义模板一律保留。
+  const saved=storageGet(STORAGE.template);
   if(saved===LEGACY_DEFAULT_TEMPLATE||saved===PREVIOUS_DEFAULT_TEMPLATE||saved===PREVIOUS_LENS_TEMPLATE){
-    localStorage.setItem(STORAGE.template,DEFAULT_TEMPLATE);
+    storageSet(STORAGE.template,DEFAULT_TEMPLATE);
   }
 }
 migrateLegacyTemplate();
-function getTemplate(){return localStorage.getItem(STORAGE.template)||DEFAULT_TEMPLATE}
-function setTemplate(v){localStorage.setItem(STORAGE.template,v)}
-function getTheme(){const t=localStorage.getItem(STORAGE.theme);return ["day","night","st"].includes(t)?t:"day"}
-function getReadFloors(){const n=Number(localStorage.getItem(STORAGE.readFloors)||DEFAULT_READ_FLOORS);return Number.isFinite(n)&&n>0?n:DEFAULT_READ_FLOORS}
-function getApiProfiles(){try{return JSON.parse(localStorage.getItem(STORAGE.apiProfiles)||"[]")}catch(e){return []}}
-function setApiProfiles(v){localStorage.setItem(STORAGE.apiProfiles,JSON.stringify(v))}
-function getApiMode(){return localStorage.getItem(STORAGE.apiMode)||"main"}
-function getActiveApi(){const n=Number(localStorage.getItem(STORAGE.activeApi)||0);return Number.isFinite(n)&&n>=0?n:0}
-function setApiMode(v){localStorage.setItem(STORAGE.apiMode,v)}
+
+function getContextSafe(){
+  try{
+    if(typeof window.SillyTavern?.getContext==="function")return window.SillyTavern.getContext();
+    if(typeof globalThis.SillyTavern?.getContext==="function")return globalThis.SillyTavern.getContext();
+  }catch(e){}
+  return null;
+}
+
+function getHistory(){try{return JSON.parse(storageGet(STORAGE.history,"[]")||"[]")}catch(e){return []}}
+function getHistoryLimit(){const n=Number(storageGet(STORAGE.historyLimit,DEFAULT_HISTORY_LIMIT));return Number.isFinite(n)&&n>0?n:DEFAULT_HISTORY_LIMIT}
+function getHistoryFloorGap(){const n=Number(storageGet(STORAGE.historyFloorGap,DEFAULT_HISTORY_FLOOR_GAP));return Number.isFinite(n)&&n>0?n:DEFAULT_HISTORY_FLOOR_GAP}
+function setHistory(h){const limit=getHistoryLimit();storageSet(STORAGE.history,JSON.stringify((Array.isArray(h)?h:[]).slice(0,limit)))}
+function getTemplate(){return storageGet(STORAGE.template)||DEFAULT_TEMPLATE}
+function setTemplate(v){storageSet(STORAGE.template,v)}
+function getTheme(){const t=storageGet(STORAGE.theme);return ["day","night","st"].includes(t)?t:"day"}
+function getEntryMode(){const m=storageGet(STORAGE.entryMode);return ["wand","bottom","both"].includes(m)?m:"wand"}
+function setEntryMode(m){storageSet(STORAGE.entryMode,["wand","bottom","both"].includes(m)?m:"wand");syncEntries()}
+function getReadFloors(){const n=Number(storageGet(STORAGE.readFloors,DEFAULT_READ_FLOORS));return Number.isFinite(n)&&n>0?n:DEFAULT_READ_FLOORS}
+function getApiProfiles(){try{return JSON.parse(storageGet(STORAGE.apiProfiles,"[]")||"[]")}catch(e){return []}}
+function setApiProfiles(v){storageSet(STORAGE.apiProfiles,JSON.stringify(Array.isArray(v)?v:[]))}
+function getApiMode(){return storageGet(STORAGE.apiMode)||"main"}
+function getActiveApi(){const n=Number(storageGet(STORAGE.activeApi,0));return Number.isFinite(n)&&n>=0?n:0}
+function setApiMode(v){storageSet(STORAGE.apiMode,v)}
+
 let inputBridgeExternal="";
 let inputBridgeComposed="";
 let inputBridgeSyncing=false;
@@ -134,13 +166,25 @@ let inputBridgeReady=false;
 let pluginClickSeq=0;
 const pluginAnchors=new Map();
 let pluginRanges=[];
-function getInput(){return document.querySelector("#send_textarea")||document.querySelector("textarea")}
+
+function getInput(){
+  return document.querySelector("#send_textarea")
+    ||document.querySelector("textarea#prompt-textarea")
+    ||document.querySelector("#form_sheld textarea")
+    ||document.querySelector("textarea:not(#scg-template)");
+}
 function normalizeInputSpacing(s){return String(s||"").replace(/\r/g,"").replace(/\n[ \t]*\n(?:[ \t]*\n)+/g,"\n\n").trim()}
-function selectedPluginContents(){return selected.map(x=>String(x?.content||"").trim()).filter(Boolean)}
+function getOrderedSelectedMarkers(){
+  ensurePluginAnchors();
+  return selected
+    .map(item=>({item,...(pluginAnchors.get(item.id)||{anchor:inputBridgeExternal.length,order:0})}))
+    .sort((a,b)=>a.anchor-b.anchor||a.order-b.order);
+}
+function selectedPluginContents(){
+  return getOrderedSelectedMarkers().map(m=>String(m.item?.content||"").trim()).filter(Boolean);
+}
 function stripKnownPluginBlocks(value){
   let s=String(value||"").replace(/\r/g,"");
-  // 外部预设通常会基于当前 textarea 继续追加内容，因此它触发 input/change 时，
-  // 新 value 里可能已经包含插件选项。先剥离插件自己的块，避免被误当成“预设内容”重复一次。
   for(const content of selectedPluginContents()){
     const idx=s.indexOf(content);
     if(idx>=0)s=s.slice(0,idx)+s.slice(idx+content.length);
@@ -171,11 +215,7 @@ function updatePluginAnchors(oldText,newText){
     let a=Math.max(0,Math.min(Number(meta.anchor)||0,oldText.length));
     if(a<prefix){/* 前方未改，位置不动 */}
     else if(a>oldEnd)a+=delta;
-    else{
-      // 插件选项正好位于本次外部新增/替换发生的位置时，保留在新增内容之前。
-      // 这样“先点插件，再点预设”会得到：插件 → 预设；反之亦然。
-      a=prefix;
-    }
+    else a=prefix;
     meta.anchor=Math.max(0,Math.min(a,newText.length));
   }
 }
@@ -183,8 +223,7 @@ function composeOrderedInput(){
   ensurePluginAnchors();
   pluginRanges=[];
   if(!selected.length)return inputBridgeExternal;
-  const markers=selected.map(item=>({item,...(pluginAnchors.get(item.id)||{anchor:inputBridgeExternal.length,order:0})}))
-    .sort((a,b)=>a.anchor-b.anchor||a.order-b.order);
+  const markers=getOrderedSelectedMarkers();
   const pieces=[];let cursor=0;
   for(const m of markers){
     const anchor=Math.max(cursor,Math.min(Number(m.anchor)||0,inputBridgeExternal.length));
@@ -206,13 +245,28 @@ function composeOrderedInput(){
 function capturePluginRanges(text){
   const ranges=[];let pos=0;
   const value=String(text||"");
-  for(const item of selected){
+  const ordered=getOrderedSelectedMarkers();
+  for(const {item} of ordered){
     const content=String(item?.content||"").trim();
     if(!content)continue;
-    const idx=value.indexOf(content,pos);
-    if(idx>=0){ranges.push({id:item.id,start:idx,end:idx+content.length});pos=idx+content.length}
+    let idx=value.indexOf(content,pos);
+    if(idx<0){
+      let searchFrom=0;
+      while(searchFrom<=value.length){
+        const candidate=value.indexOf(content,searchFrom);
+        if(candidate<0)break;
+        const candEnd=candidate+content.length;
+        const overlaps=ranges.some(r=>candidate<r.end&&candEnd>r.start);
+        if(!overlaps){idx=candidate;break}
+        searchFrom=candidate+1;
+      }
+    }
+    if(idx>=0){
+      ranges.push({id:item.id,start:idx,end:idx+content.length});
+      if(idx>=pos)pos=idx+content.length;
+    }
   }
-  return ranges;
+  return ranges.sort((a,b)=>a.start-b.start);
 }
 function preserveEditedPluginSelections(oldValue,newValue){
   const oldRanges=pluginRanges.length?pluginRanges:capturePluginRanges(oldValue);
@@ -225,19 +279,26 @@ function preserveEditedPluginSelections(oldValue,newValue){
   while(suffix<maxSuffix&&oldValue[oldValue.length-1-suffix]===newValue[newValue.length-1-suffix])suffix++;
   const oldEnd=oldValue.length-suffix;
   const delta=(newValue.length-suffix)-oldEnd;
-  const changed=oldEnd>prefix||oldEnd===prefix&&newValue.length!==oldValue.length;
+  const changed=oldEnd>prefix||(oldEnd===prefix&&newValue.length!==oldValue.length);
   if(!changed)return false;
-  const hits=oldRanges.filter(r=>r.end>prefix&&r.start<oldEnd || (r.start===r.end&&r.start>=prefix&&r.start<=oldEnd));
+  const hits=oldRanges.filter(r=>(r.end>prefix&&r.start<oldEnd)||(r.start===r.end&&r.start>=prefix&&r.start<=oldEnd));
   if(hits.length!==1)return false;
   const hit=hits[0];
-  const item=selected.find(x=>x.id===hit.id);
-  if(!item)return false;
+  const idx=selected.findIndex(x=>x.id===hit.id);
+  if(idx<0)return false;
   const newStart=hit.start;
   let newEnd=hit.end;
   if(hit.end>oldEnd)newEnd=hit.end+delta;
   else if(hit.end>=prefix)newEnd=oldEnd===hit.end?prefix+Math.max(0,(hit.end-prefix)+delta):hit.end+delta;
   newEnd=Math.max(newStart,Math.min(newEnd,newValue.length));
-  item.content=newValue.slice(newStart,newEnd).trim();
+  const updated=newValue.slice(newStart,newEnd).trim();
+  if(!updated){
+    selected.splice(idx,1);
+    pluginAnchors.delete(hit.id);
+    if(document.querySelector("#scg-overlay")&&currentPage==="main")renderChoices();
+  }else{
+    selected[idx].content=updated;
+  }
   return true;
 }
 function writeInputValue(value){
@@ -266,9 +327,6 @@ function initInputBridge(){
     if(!input||e.target!==input||inputBridgeSyncing)return;
     const value=String(input.value||"");
     if(value===inputBridgeComposed)return;
-    // 用户直接编辑 input 时，保留插件选中状态。
-    // 如果改动落在某一个已选插件选项内部，就把该选项的当前文本同步回插件；
-    // 这样即使用户手动改写了选项，再次点击同一选项仍然可以把这整段撤回。
     const editedPlugin=preserveEditedPluginSelections(inputBridgeComposed,value);
     if(editedPlugin){
       inputBridgeComposed=value;
@@ -278,7 +336,6 @@ function initInputBridge(){
     }
     inputBridgeExternal=stripKnownPluginBlocks(value);
     inputBridgeComposed=value;
-    // 手动修改发生在插件选项之外时，不清空已有插件选择；插件仍可继续点选/撤回。
     pluginRanges=capturePluginRanges(value);
   };
   document.addEventListener("input",onExternal,true);
@@ -286,6 +343,7 @@ function initInputBridge(){
 }
 function prepareInputBridge(){
   initInputBridge();
+  initSendCleanup();
   const input=getInput();if(!input)return;
   const current=String(input.value||"");
   if(!inputBridgeReady){
@@ -308,8 +366,6 @@ function togglePluginSelection(item){
     pluginAnchors.delete(item.id);
   }else{
     selected.push({...item});
-    // 插件点击发生在“当前所有外部/预设点击”之后，因此锚定在此刻外部文本末尾。
-    // 后续若预设再加入新选项，锚点不会被推到新文本后面，从而保持真实点击顺序。
     pluginAnchors.set(item.id,{anchor:inputBridgeExternal.length,order:++pluginClickSeq});
   }
   syncInput();
@@ -318,53 +374,98 @@ function clearPluginSelectionsFromInput(){
   prepareInputBridge();
   selected=[];
   pluginAnchors.clear();
+  pluginRanges=[];
   writeInputValue(inputBridgeExternal);
 }
 
 function floorFromContext(ctx){
   try{
-    const msgs=ctx?.chat||[]; const idx=msgs.length-1;
+    const msgs=ctx?.chat||[];
+    const idx=msgs.length-1;
     if(idx>=0)return idx+1;
     if(Array.isArray(window.chat)&&window.chat.length)return window.chat.length;
   }catch(e){}
   return null;
 }
+
+const OPTION_START_RE=/^(?:[-*•]\s*)?(?:\*{1,2})?(?:[①②③④⑤⑥⑦⑧⑨⑩]|\d+)[.、)）]?\s*(?:\*{1,2})?\s*[\[【]([^\]】]+)[\]】]\s*(?:\*{1,2})?/;
+
+function cleanGeneratedText(raw){
+  let t=String(raw||"").replace(/\r/g,"");
+  t=t.replace(/<think>[\s\S]*?<\/think>/gi,"").replace(/<thinking>[\s\S]*?<\/thinking>/gi,"");
+  t=t.replace(/```[a-zA-Z0-9_-]*\n?/g,"").replace(/```/g,"");
+  return t.trim();
+}
+function isHeaderLine(line){
+  return /^(?:#+\s*)?(?:\*{1,2})?[\[【]\s*剧情选项\s*[\]】](?:\*{1,2})?\s*:?\s*$/.test(String(line||"").trim());
+}
 function normalizeOption(raw,i){
   let s=String(raw||"").trim();
-  s=s.replace(/^\s*(?:[①②③④⑤⑥⑦⑧⑨⑩]|\d+)[.、)]?\s*/,"");
-  const tag=s.match(/^\[([^\]]+)\]\s*/);
-  const label=tag?tag[1]:`选项${i+1}`;
-  const content=tag?s.slice(tag[0].length).trim():s;
-  return {id:`${Date.now()}_${i}_${Math.random().toString(36).slice(2)}`,label,content:content||s};
+  const m=s.match(OPTION_START_RE);
+  if(m){
+    const label=m[1].trim()||`选项${i+1}`;
+    const content=s.slice(m[0].length).replace(/^[:：\-—\s]+/,"").trim();
+    return {id:`${Date.now()}_${i}_${Math.random().toString(36).slice(2)}`,label,content};
+  }
+  s=s.replace(/^(?:[-*•]\s*)?(?:\*{1,2})?(?:[①②③④⑤⑥⑦⑧⑨⑩]|\d+)[.、)）]?\s*(?:\*{1,2})?\s*/,"");
+  const tag=s.match(/^[\[【]([^\]】]+)[\]】]\s*(?:\*{1,2})?/);
+  const label=tag?(tag[1].trim()||`选项${i+1}`):`选项${i+1}`;
+  const content=tag?s.slice(tag[0].length).replace(/^[:：\-—\s]+/,"").trim():s;
+  return {id:`${Date.now()}_${i}_${Math.random().toString(36).slice(2)}`,label,content};
+}
+function getExpectedCount(t){
+  const matches=[...String(t||"").matchAll(/(?:^|\n)\s*(?:[-*•]\s*)?(?:\*{1,2})?(?:[①②③④⑤⑥⑦⑧⑨⑩]|\d+)[.、)）]?\s*(?:\*{1,2})?\s*[\[【]([^\]】]+)[\]】]/g)];
+  const labels=[...new Set(matches.map(m=>m[1].trim()).filter(Boolean))];
+  return labels.length||6;
 }
 function parseGenerated(text){
-  const lines=String(text||"").split(/\n+/).map(x=>x.trim()).filter(Boolean);
-  const result=[]; let current="";
+  const cleaned=cleanGeneratedText(text);
+  const lines=cleaned.split(/\n+/).map(x=>x.trim()).filter(Boolean);
+  const result=[];
+  let current="";
   for(const line of lines){
-    if(/^(?:[①②③④⑤⑥⑦⑧⑨⑩]|\d+)[.、)]?\s*\[/.test(line)){
-      if(current)result.push(current); current=line;
-    }else if(current){current+=" "+line}else if(/^\[/.test(line)){current=line}
+    if(isHeaderLine(line))continue;
+    if(OPTION_START_RE.test(line)){
+      if(current)result.push(current);
+      current=line;
+    }else if(current){
+      if(/^(?:---|===|\*{3,})$/.test(line))continue;
+      current+=" "+line;
+    }else if(/^[\[【][^\]】]+[\]】]\s*\S+/.test(line)){
+      current=line;
+    }
   }
   if(current)result.push(current);
   return result.map(normalizeOption).filter(x=>x.content).slice(0,getExpectedCount(getTemplate()));
 }
-function getExpectedCount(t){const matches=[...String(t).matchAll(/(?:^|\n)\s*(?:[①②③④⑤⑥⑦⑧⑨⑩]|\d+)[.、)]?\s*\[([^\]]+)\]/g)];const labels=[...new Set(matches.map(m=>m[1].trim()))];return labels.length||6}
+
 function saveHistory(){
-  const h=getHistory(); const floor=floorFromContext(window.SillyTavern?.getContext?.());
+  const h=getHistory();
+  const floor=floorFromContext(getContextSafe());
   h.unshift({time:new Date().toLocaleString(),floor,choices:choices.map(x=>({...x}))});
-  while(h.length>getHistoryLimit()) h.pop();
+  while(h.length>getHistoryLimit())h.pop();
   setHistory(h);
 }
 function maybeClearOldHistory(currentFloor){
   if(currentFloor==null)return;
-  const h=getHistory(); if(!h.length)return;
+  const h=getHistory();if(!h.length)return;
   const lastFloor=h[0].floor;
-  if(typeof lastFloor==="number" && Math.abs(currentFloor-lastFloor)>getHistoryFloorGap()){localStorage.removeItem(STORAGE.history);currentHistory=0;clearPluginSelectionsFromInput();choices=[];}
+  if(typeof lastFloor==="number"&&Math.abs(currentFloor-lastFloor)>getHistoryFloorGap()){
+    storageRemove(STORAGE.history);
+    currentHistory=0;
+    clearPluginSelectionsFromInput();
+    choices=[];
+  }
 }
+
+function escapeHtml(s){return String(s).replace(/[&<>"']/g,m=>({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[m]))}
+
 function renderChoiceList(boxId,list=choices){
   const box=document.querySelector(boxId);if(!box)return;box.innerHTML="";
   list.forEach((item,i)=>{
-    const b=document.createElement("button");const on=selected.some(x=>x.id===item.id);
+    const b=document.createElement("button");
+    const on=selected.some(x=>x.id===item.id);
+    b.type="button";
     b.className="scg-option"+(on?" scg-selected-option":"");
     b.innerHTML=`<div class="scg-option-head">${on?"✓ ":""}${i+1} <span>${escapeHtml(item.label)}</span></div><div class="scg-option-content">${escapeHtml(item.content||"")}</div>`;
     b.onclick=()=>{togglePluginSelection(item);renderPage()};
@@ -374,34 +475,66 @@ function renderChoiceList(boxId,list=choices){
 function renderChoices(){
   renderChoiceList("#scg-list",choices);
   const count=document.querySelector("#scg-count");if(count)count.textContent=`已选择 ${selected.length} 项`;
+  const status=document.querySelector("#scg-status");if(status)status.textContent=lastStatusText;
   const panel=document.querySelector("#scg-panel");
   if(panel)panel.dataset.state=choices.length?"normal":"empty";
   refreshScrollContainer();
   requestAnimationFrame(refreshScrollContainer);
 }
-
 function renderHistoryChoices(){
-  const h=getHistory();const item=h[currentHistory];
+  const h=getHistory();
+  if(!h.length)return;
+  if(!Number.isInteger(currentHistory)||currentHistory<0||currentHistory>=h.length)currentHistory=0;
+  const item=h[currentHistory];
   renderChoiceList("#scg-history-list",item?.choices||[]);
 }
-function escapeHtml(s){return String(s).replace(/[&<>"']/g,m=>({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[m]))}
+
 function historyPage(){
   const h=getHistory();
-  if(!h.length)return `<div class="scg-page"><div class="scg-page-head"><button class="scg-back">← 返回</button><b>历史记录</b></div><div class="scg-empty">暂无历史记录</div></div>`;
-  if(currentHistory<0)currentHistory=h.length-1;if(currentHistory>=h.length)currentHistory=0;
-  const item=h[currentHistory];
-  return `<div class="scg-page"><div class="scg-page-head"><button class="scg-back">← 返回</button><b>历史记录</b></div>
-  <div class="scg-history-nav"><button id="scg-prev" aria-label="上一条">←</button><span>第 ${currentHistory+1} 条记录 / 共 ${h.length} 条${item.floor!=null?` · 剧情楼层 ${item.floor}`:""}<br><small>${escapeHtml(item.time||"")}</small></span><button id="scg-next" aria-label="下一条">→</button></div>
-  <div class="scg-history-actions"><button id="scg-delete-one">删除当前记录</button><button id="scg-clear-all">清空全部记录</button></div>
+  if(!h.length)return `<div class="scg-page"><div class="scg-page-head"><button class="scg-back" type="button">← 返回</button><b>历史记录</b></div><div class="scg-empty">暂无历史记录</div></div>`;
+  if(!Number.isInteger(currentHistory)||currentHistory<0)currentHistory=h.length-1;
+  if(currentHistory>=h.length)currentHistory=0;
+  const item=h[currentHistory]||{};
+  return `<div class="scg-page"><div class="scg-page-head"><button class="scg-back" type="button">← 返回</button><b>历史记录</b></div>
+  <div class="scg-history-nav"><button id="scg-prev" type="button" aria-label="上一条">←</button><span>第 ${currentHistory+1} 条记录 / 共 ${h.length} 条${item.floor!=null?` · 剧情楼层 ${item.floor}`:""}<br><small>${escapeHtml(item.time||"")}</small></span><button id="scg-next" type="button" aria-label="下一条">→</button></div>
+  <div class="scg-history-actions"><button id="scg-delete-one" type="button">删除当前记录</button><button id="scg-clear-all" type="button">清空全部记录</button></div>
   <div id="scg-history-list"></div></div>`;
 }
-function templatePage(){return `<div class="scg-page"><div class="scg-page-head"><button class="scg-back">← 返回</button><b>提示词模板</b></div><textarea id="scg-template" spellcheck="false" placeholder="留空则使用插件内置默认模板；如需自定义，请在这里输入完整模板。"></textarea><div class="scg-row"><button id="scg-save-template">保存模板</button><button id="scg-default-template">恢复默认</button></div><div class="scg-note"><b>自定义模板格式</b><br>请让 AI 最终按“编号 + [类型] + 内容”逐项输出，例如：<br><code>[剧情选项]</code><br><code>①[类型A] {{第一类选项的生成要求}}</code><br><code>②[类型B] {{第二类选项的生成要求}}</code><br><code>③[类型C] {{第三类选项的生成要求}}</code><br><code>……</code><br><br><b>规则</b><br>• 可自行决定选项数量、类型名称和具体要求<br>• 可规定字数、叙述视角、行动主体、剧情限制等<br>• 可要求不同选项采用不同的行动方向<br>• 最终输出请保留编号和 <code>[类型]</code> 标签，否则插件可能无法识别</div></div>`}
-function basicPage(){const mode=getApiMode(),ps=getApiProfiles(),active=getActiveApi();const current=mode==="secondary"&&ps[active]?`secondary:${active}`:"main";return `<div class="scg-page"><div class="scg-page-head"><button class="scg-back">← 返回</button><b>基本设置</b></div><div class="scg-section-title">剧情选项生成 API</div><label class="scg-field"><span>选择生成 API</span><select id="scg-api-mode-select"><option value="main" ${current==="main"?"selected":""}>SillyTavern 默认主 API</option>${ps.map((x,i)=>`<option value="secondary:${i}" ${current===`secondary:${i}`?"selected":""}>${escapeHtml(x.name||`副API ${i+1}`)}</option>`).join("")}</select></label><div class="scg-note">默认使用 SillyTavern 主 API。选择已保存的副 API 后，剧情选项生成会实际发送到该副 API。</div><label class="scg-field"><span>默认读取剧情楼层数</span><select id="scg-read-floors">${[1,2,3,4,5,6,7,8,9,10,15,20,30,40,50,60,80,100].map(n=>`<option value="${n}" ${getReadFloors()===n?"selected":""}>${n} 层</option>`).join("")}</select></label><label class="scg-field"><span>历史记录保留条数</span><select id="scg-history-limit"><option value="5">5 条</option><option value="10">10 条</option><option value="20">20 条</option><option value="50">50 条</option><option value="100">100 条</option><option value="200">200 条</option><option value="500">500 条</option></select></label><label class="scg-field"><span>历史记录跨多少层自动清空</span><select id="scg-history-floor-gap">${[1,2,3,4,5,6,7,8,9,10,15,20,30,40,50,60,80,100].map(n=>`<option value="${n}" ${getHistoryFloorGap()===n?"selected":""}>${n} 层</option>`).join("")}</select></label><div class="scg-note">默认 10 层。当前生成剧情选项的楼层与上一条历史记录的楼层差距超过此数值时，会自动清空旧历史记录。</div></div>`}
-function apiPage(){const ps=getApiProfiles();return `<div class="scg-page"><div class="scg-page-head"><button class="scg-back">← 返回</button><b>副 API</b></div><div id="scg-api-list">${ps.map((x,i)=>`<div class="scg-api-card scg-api-collapsed" data-i="${i}"><button class="scg-api-summary" type="button"><span class="scg-api-summary-name">${escapeHtml(x.name||`副API ${i+1}`)}</span><span class="scg-api-summary-model">${escapeHtml(x.model||"未选择模型")}</span><span class="scg-api-chevron">›</span></button><div class="scg-api-details"><label class="scg-field"><span>名称</span><input class="scg-api-name" value="${escapeHtml(x.name||`副API ${i+1}`)}"></label><label class="scg-field"><span>API 地址</span><input class="scg-api-url" placeholder="例如：https://example.com/v1" value="${escapeHtml(x.url||"")}"></label><label class="scg-field"><span>API 密钥</span><input class="scg-api-key" type="password" value="${escapeHtml(x.key||"")}"></label><div class="scg-field"><span>模型</span><div class="scg-model-row"><select class="scg-api-model">${x.model?`<option value="${escapeHtml(x.model)}" selected>${escapeHtml(x.model)}</option>`:`<option value="">请先拉取模型</option>`}</select><button class="scg-api-fetch-models" type="button">拉取模型</button></div></div><div class="scg-api-test-result"></div><div class="scg-row"><button class="scg-api-test" type="button">测试连接</button><button class="scg-api-delete" type="button">删除</button></div></div></div>`).join("")}</div><button id="scg-api-add">＋ 添加副 API</button><button id="scg-api-save">保存副 API</button><div class="scg-note">保存后只显示副 API 名称和模型；点击名称即可展开。模型列表从该 API 的 <code>/v1/models</code> 自动拉取。</div></div>`}
-function themePage(){return `<div class="scg-page"><div class="scg-page-head"><button class="scg-back">← 返回</button><b>美化设置</b></div><div class="scg-theme-list"><button data-theme="day">默认</button><button data-theme="night">夜间</button><button data-theme="st">跟随当前 SillyTavern 主题</button></div></div>`}
-function settingsPage(){return `<div class="scg-page"><div class="scg-page-head"><button class="scg-back">← 返回</button><b>设置</b></div><button class="scg-setting-item" data-page="basic">基本设置</button><button class="scg-setting-item" data-page="api">副API</button><button class="scg-setting-item" data-page="history">历史记录</button><button class="scg-setting-item" data-page="template">提示词模板</button><button class="scg-setting-item" data-page="theme">美化设置</button></div>`}
-function mainPage(){return `<div class="scg-page scg-main"><div class="scg-main-actions"><button id="scg-generate"><i class="fa-solid fa-arrows-rotate"></i><span>生成剧情选项</span></button><button id="scg-settings" aria-label="设置"><i class="fa-solid fa-gear"></i><span>设置</span></button></div><div id="scg-status">等待生成...</div><div id="scg-count">已选择 0 项</div><div id="scg-list"></div></div>`}
-function applyTheme(){const p=document.querySelector("#scg-panel"),o=document.querySelector("#scg-overlay"),t=getTheme();if(p)p.dataset.theme=t;if(o)o.dataset.theme=t;document.querySelectorAll(".scg-theme-list button").forEach(b=>b.classList.toggle("active",b.dataset.theme===t))}
+function templatePage(){
+  return `<div class="scg-page"><div class="scg-page-head"><button class="scg-back" type="button">← 返回</button><b>提示词模板</b></div><textarea id="scg-template" spellcheck="false" placeholder="留空则使用插件内置默认模板；如需自定义，请在这里输入完整模板。"></textarea><div class="scg-row"><button id="scg-save-template" type="button">保存模板</button><button id="scg-default-template" type="button">恢复默认</button></div><div class="scg-note"><b>自定义模板格式</b><br>请让 AI 最终按“编号 + [类型] + 内容”逐项输出，例如：<br><code>[剧情选项]</code><br><code>①[类型A] {{第一类选项的生成要求}}</code><br><code>②[类型B] {{第二类选项的生成要求}}</code><br><code>③[类型C] {{第三类选项的生成要求}}</code><br><code>……</code><br><br><b>规则</b><br>• 可自行决定选项数量、类型名称和具体要求<br>• 可规定字数、叙述视角、行动主体、剧情限制等<br>• 可要求不同选项采用不同的行动方向<br>• 最终输出请保留编号和 <code>[类型]</code> 标签，否则插件可能无法识别</div></div>`;
+}
+function basicPage(){
+  const mode=getApiMode(),ps=getApiProfiles(),active=getActiveApi();
+  const current=mode==="secondary"&&ps[active]?`secondary:${active}`:"main";
+  const entryMode=getEntryMode();
+  return `<div class="scg-page"><div class="scg-page-head"><button class="scg-back" type="button">← 返回</button><b>基本设置</b></div><div class="scg-section-title">剧情选项生成 API</div><label class="scg-field"><span>选择生成 API</span><select id="scg-api-mode-select"><option value="main" ${current==="main"?"selected":""}>SillyTavern 默认主 API</option>${ps.map((x,i)=>`<option value="secondary:${i}" ${current===`secondary:${i}`?"selected":""}>${escapeHtml(x.name||`副API ${i+1}`)}</option>`).join("")}</select></label><div class="scg-note">默认使用酒馆当前主 API。选择已保存的副 API 后，剧情选项生成会实际发送到该副 API。</div><label class="scg-field"><span>插件入口显示位置</span><select id="scg-entry-mode"><option value="wand" ${entryMode==="wand"?"selected":""}>魔棒菜单（电脑本地 / 手机本地 / TT 通用）</option><option value="bottom" ${entryMode==="bottom"?"selected":""}>聊天输入框下方常驻栏</option><option value="both" ${entryMode==="both"?"selected":""}>魔棒菜单 + 输入框下方同时显示</option></select></label><label class="scg-field"><span>默认读取剧情楼层数</span><select id="scg-read-floors">${[1,2,3,4,5,6,7,8,9,10,15,20,30,40,50,60,80,100].map(n=>`<option value="${n}" ${getReadFloors()===n?"selected":""}>${n} 层</option>`).join("")}</select></label><label class="scg-field"><span>历史记录保留条数</span><select id="scg-history-limit">${[5,10,20,50,100,200,500].map(n=>`<option value="${n}" ${getHistoryLimit()===n?"selected":""}>${n} 条</option>`).join("")}</select></label><label class="scg-field"><span>历史记录跨多少层自动清空</span><select id="scg-history-floor-gap">${[1,2,3,4,5,6,7,8,9,10,15,20,30,40,50,60,80,100].map(n=>`<option value="${n}" ${getHistoryFloorGap()===n?"selected":""}>${n} 层</option>`).join("")}</select></label><div class="scg-note">默认 10 层。当前生成剧情选项的楼层与上一条历史记录的楼层差距超过此数值时，会自动清空旧历史记录。</div></div>`;
+}
+function apiPage(draftProfiles){
+  const ps=Array.isArray(draftProfiles)?draftProfiles:getApiProfiles();
+  return `<div class="scg-page"><div class="scg-page-head"><button class="scg-back" type="button">← 返回</button><b>副 API</b></div><div id="scg-api-list">${ps.map((x,i)=>`<div class="scg-api-card ${x._expanded?"":"scg-api-collapsed"}" data-i="${i}"><button class="scg-api-summary" type="button"><span class="scg-api-summary-name">${escapeHtml(x.name||`副API ${i+1}`)}</span><span class="scg-api-summary-model">${escapeHtml(x.model||"未选择模型")}</span><span class="scg-api-chevron">›</span></button><div class="scg-api-details"><label class="scg-field"><span>名称</span><input class="scg-api-name" value="${escapeHtml(x.name||`副API ${i+1}`)}"></label><label class="scg-field"><span>API 地址</span><input class="scg-api-url" placeholder="例如：https://example.com/v1" value="${escapeHtml(x.url||"")}"></label><label class="scg-field"><span>API 密钥</span><input class="scg-api-key" type="password" value="${escapeHtml(x.key||"")}"></label><div class="scg-field"><span>模型</span><div class="scg-model-row"><select class="scg-api-model">${x.model?`<option value="${escapeHtml(x.model)}" selected>${escapeHtml(x.model)}</option>`:`<option value="">请先拉取模型</option>`}</select><button class="scg-api-fetch-models" type="button">拉取模型</button></div></div><div class="scg-api-test-result"></div><div class="scg-row"><button class="scg-api-test" type="button">测试连接</button><button class="scg-api-delete" type="button">删除</button></div></div></div>`).join("")}</div><button id="scg-api-add" type="button">＋ 添加副 API</button><button id="scg-api-save" type="button">保存副 API</button><div class="scg-note">保存后只显示副 API 名称和模型；点击名称即可展开。支持 <code>/v1</code>、<code>/api/v3</code>、<code>/v1beta/openai</code> 等各类兼容地址。</div></div>`;
+}
+function themePage(){
+  return `<div class="scg-page"><div class="scg-page-head"><button class="scg-back" type="button">← 返回</button><b>美化设置</b></div><div class="scg-theme-list"><button type="button" data-theme="day">默认</button><button type="button" data-theme="night">夜间</button><button type="button" data-theme="st">跟随当前 SillyTavern 主题</button></div></div>`;
+}
+function settingsPage(){
+  return `<div class="scg-page"><div class="scg-page-head"><button class="scg-back" type="button">← 返回</button><b>设置</b></div><button type="button" class="scg-setting-item" data-page="basic">基本设置</button><button type="button" class="scg-setting-item" data-page="api">副API</button><button type="button" class="scg-setting-item" data-page="history">历史记录</button><button type="button" class="scg-setting-item" data-page="template">提示词模板</button><button type="button" class="scg-setting-item" data-page="theme">美化设置</button></div>`;
+}
+function getGenerateButtonHtml(){
+  if(generating)return `<i class="fa-solid fa-arrows-rotate fa-spin"></i><span>生成中...</span>`;
+  const label=choices.length?"重新生成剧情选项":"生成剧情选项";
+  return `<i class="fa-solid fa-arrows-rotate"></i><span>${label}</span>`;
+}
+function mainPage(){
+  return `<div class="scg-page scg-main"><div class="scg-main-actions"><button id="scg-generate" type="button" ${generating?"disabled":""}>${getGenerateButtonHtml()}</button><button id="scg-settings" type="button" aria-label="设置"><i class="fa-solid fa-gear"></i><span>设置</span></button></div><div id="scg-status">${escapeHtml(lastStatusText)}</div><div id="scg-count">已选择 ${selected.length} 项</div><div id="scg-list"></div></div>`;
+}
+
+function applyTheme(){
+  const p=document.querySelector("#scg-panel"),o=document.querySelector("#scg-overlay"),t=getTheme();
+  if(p)p.dataset.theme=t;
+  if(o)o.dataset.theme=t;
+  document.querySelectorAll(".scg-theme-list button").forEach(b=>b.classList.toggle("active",b.dataset.theme===t));
+}
+
 function refreshScrollContainer(){
   const overlay=document.querySelector("#scg-overlay");
   const panel=document.querySelector("#scg-panel");
@@ -419,7 +552,6 @@ function refreshScrollContainer(){
     return;
   }
 
-  // 先彻底解除旧的固定高度/滚动限制，再测量页面内容的真实自然高度。
   panel.style.setProperty("height","auto","important");
   panel.style.setProperty("max-height","none","important");
   panel.style.setProperty("min-height","0","important");
@@ -434,14 +566,9 @@ function refreshScrollContainer(){
   const mobile=window.matchMedia?.("(max-width: 600px)")?.matches||window.innerWidth<=600;
   const viewportHeight=window.visualViewport?.height||window.innerHeight;
   const headerHeight=header.getBoundingClientRect().height;
-  // 手机端优先使用完整可视区域；旧版额外扣除 7vh + 90px，
-  // 会把本来能完整显示的基本设置/模板页面误判为超高页面。
-  const viewportLimit=mobile
-    ? Math.max(220,viewportHeight-24)
-    : Math.max(240,viewportHeight-44);
+  const viewportLimit=mobile?Math.max(220,viewportHeight-24):Math.max(240,viewportHeight-44);
   const available=Math.max(120,viewportLimit-headerHeight-4);
 
-  // scrollHeight 在 overflow:hidden 且高度 auto 时反映完整内容高度。
   const naturalHeight=content.scrollHeight;
   if(naturalHeight>available+2){
     panel.style.setProperty("height",viewportLimit+"px","important");
@@ -454,70 +581,207 @@ function refreshScrollContainer(){
   }
 }
 
-function renderPage(){const root=document.querySelector("#scg-content");if(!root)return;root.innerHTML=currentPage==="main"?mainPage():currentPage==="settings"?settingsPage():currentPage==="basic"?basicPage():currentPage==="api"?apiPage():currentPage==="history"?historyPage():currentPage==="template"?templatePage():themePage();applyTheme();const panel=document.querySelector("#scg-panel");if(panel){panel.dataset.page=currentPage;panel.dataset.state=(currentPage==="main"&&!choices.length)?"empty":"normal";}bindPage();if(currentPage==="main")renderChoices();if(currentPage==="history")renderHistoryChoices();refreshScrollContainer();requestAnimationFrame(refreshScrollContainer)}
+function collectApiCardsFromDom(){
+  const saved=getApiProfiles();
+  return [...document.querySelectorAll(".scg-api-card")].map((card,i)=>({
+    name:card.querySelector(".scg-api-name")?.value.trim()||`副API ${i+1}`,
+    url:card.querySelector(".scg-api-url")?.value.trim()||"",
+    key:card.querySelector(".scg-api-key")?.value||"",
+    model:card.querySelector(".scg-api-model")?.value||saved[i]?.model||"",
+    _expanded:!card.classList.contains("scg-api-collapsed")
+  }));
+}
+
+function renderPage(apiDrafts){
+  const root=document.querySelector("#scg-content");if(!root)return;
+  root.innerHTML=currentPage==="main"?mainPage()
+    :currentPage==="settings"?settingsPage()
+    :currentPage==="basic"?basicPage()
+    :currentPage==="api"?apiPage(apiDrafts)
+    :currentPage==="history"?historyPage()
+    :currentPage==="template"?templatePage()
+    :themePage();
+  applyTheme();
+  const panel=document.querySelector("#scg-panel");
+  if(panel){
+    panel.dataset.page=currentPage;
+    panel.dataset.state=(currentPage==="main"&&!choices.length)?"empty":"normal";
+  }
+  bindPage();
+  if(currentPage==="main")renderChoices();
+  if(currentPage==="history")renderHistoryChoices();
+  refreshScrollContainer();
+  requestAnimationFrame(refreshScrollContainer);
+}
 
 function bindPage(){
-  document.querySelectorAll(".scg-back").forEach(b=>b.onclick=()=>{currentPage=currentPage==="main"?"main":currentPage==="settings"?"main":"settings";renderPage()});
+  document.querySelectorAll(".scg-back").forEach(b=>b.onclick=()=>{
+    currentPage=currentPage==="main"?"main":currentPage==="settings"?"main":"settings";
+    renderPage();
+  });
   const gen=document.querySelector("#scg-generate");if(gen)gen.onclick=generateChoices;
   const set=document.querySelector("#scg-settings");if(set)set.onclick=()=>{currentPage="settings";renderPage()};
   document.querySelectorAll(".scg-setting-item").forEach(b=>b.onclick=()=>{currentPage=b.dataset.page;renderPage()});
+
   if(currentPage==="template"){
     const ta=document.querySelector("#scg-template");
-    // 默认模板内置在代码中，但不直接展示在输入框；只有用户保存过自定义模板时才显示。
-    const savedTemplate=localStorage.getItem(STORAGE.template);
+    const savedTemplate=storageGet(STORAGE.template);
     ta.value=savedTemplate||"";
     document.querySelector("#scg-save-template").onclick=()=>{
       const v=ta.value.trim();
-      if(v){setTemplate(ta.value);alert("提示词模板已保存");}
-      else{localStorage.removeItem(STORAGE.template);alert("已清除自定义模板，将使用内置默认模板");}
+      if(v){setTemplate(ta.value);showToast("提示词模板已保存")}
+      else{storageRemove(STORAGE.template);showToast("已清除自定义模板，将使用内置默认模板")}
     };
     document.querySelector("#scg-default-template").onclick=()=>{
-      localStorage.removeItem(STORAGE.template);
+      storageRemove(STORAGE.template);
       ta.value="";
-      alert("已恢复默认模板（默认模板已内置，不会显示在输入框中）");
+      showToast("已恢复内置默认模板");
     };
   }
-  if(currentPage==="theme")document.querySelectorAll("[data-theme]").forEach(b=>b.onclick=()=>{localStorage.setItem(STORAGE.theme,b.dataset.theme);applyTheme()});
+
+  if(currentPage==="theme"){
+    document.querySelectorAll("[data-theme]").forEach(b=>b.onclick=()=>{
+      storageSet(STORAGE.theme,b.dataset.theme);
+      applyTheme();
+    });
+  }
+
   if(currentPage==="basic"){
-    document.querySelector("#scg-api-mode-select")?.addEventListener("change",e=>{const v=e.target.value;if(v==="main"){setApiMode("main")}else{const i=Number(v.split(":")[1]);if(getApiProfiles()[i]){localStorage.setItem(STORAGE.activeApi,String(i));setApiMode("secondary")}}});
+    document.querySelector("#scg-api-mode-select")?.addEventListener("change",e=>{
+      const v=e.target.value;
+      if(v==="main"){setApiMode("main")}
+      else{
+        const i=Number(v.split(":")[1]);
+        if(getApiProfiles()[i]){storageSet(STORAGE.activeApi,String(i));setApiMode("secondary")}
+      }
+    });
+    const em=document.querySelector("#scg-entry-mode");
+    if(em)em.onchange=()=>{setEntryMode(em.value);showToast("插件入口位置已更新")};
     const rf=document.querySelector("#scg-read-floors");
-       if(rf)rf.onchange=()=>{const n=Number(rf.value)||DEFAULT_READ_FLOORS;localStorage.setItem(STORAGE.readFloors,n);};
-       
-    const hl=document.querySelector("#scg-history-limit"); if(hl){hl.value=String(getHistoryLimit());hl.onchange=()=>{const n=Math.max(1,Number(hl.value)||DEFAULT_HISTORY_LIMIT);localStorage.setItem(STORAGE.historyLimit,n);const h=getHistory();localStorage.setItem(STORAGE.history,JSON.stringify(h.slice(0,n)));};}
+    if(rf)rf.onchange=()=>{const n=Number(rf.value)||DEFAULT_READ_FLOORS;storageSet(STORAGE.readFloors,n)};
+    const hl=document.querySelector("#scg-history-limit");
+    if(hl){
+      hl.value=String(getHistoryLimit());
+      hl.onchange=()=>{
+        const n=Math.max(1,Number(hl.value)||DEFAULT_HISTORY_LIMIT);
+        storageSet(STORAGE.historyLimit,n);
+        const h=getHistory();
+        storageSet(STORAGE.history,JSON.stringify(h.slice(0,n)));
+      };
+    }
     const hfg=document.querySelector("#scg-history-floor-gap");
-       if(hfg)hfg.onchange=()=>{const n=Number(hfg.value)||DEFAULT_HISTORY_FLOOR_GAP;localStorage.setItem(STORAGE.historyFloorGap,n);};
-     
+    if(hfg)hfg.onchange=()=>{const n=Number(hfg.value)||DEFAULT_HISTORY_FLOOR_GAP;storageSet(STORAGE.historyFloorGap,n)};
   }
+
   if(currentPage==="api"){
-    document.querySelector("#scg-api-add")?.addEventListener("click",()=>{const ps=getApiProfiles();ps.push({name:`副API ${ps.length+1}`,url:"",key:"",model:""});setApiProfiles(ps);renderPage()});
-    document.querySelectorAll(".scg-api-summary").forEach(btn=>btn.addEventListener("click",()=>btn.closest(".scg-api-card")?.classList.toggle("scg-api-collapsed")));
-    document.querySelectorAll(".scg-api-delete").forEach(btn=>btn.addEventListener("click",()=>{const card=btn.closest(".scg-api-card"),i=Number(card.dataset.i),ps=getApiProfiles();ps.splice(i,1);if(getActiveApi()>=ps.length)localStorage.setItem(STORAGE.activeApi,String(Math.max(0,ps.length-1)));if(!ps.length)setApiMode("main");setApiProfiles(ps);renderPage()}));
-    document.querySelectorAll(".scg-api-fetch-models").forEach(btn=>btn.addEventListener("click",async()=>{const card=btn.closest(".scg-api-card"),url=card.querySelector(".scg-api-url")?.value.trim(),key=card.querySelector(".scg-api-key")?.value||"",sel=card.querySelector(".scg-api-model"),msg=card.querySelector(".scg-api-test-result");if(!url){msg.textContent="请先填写 API 地址";return}btn.disabled=true;msg.textContent="正在拉取模型…";try{const data=await fetchApiModels(url,key),models=Array.isArray(data?.data)?data.data:Array.isArray(data?.models)?data.models:[];sel.innerHTML=models.length?models.map(m=>`<option value="${escapeHtml(m.id||m.name||"")}">${escapeHtml(m.id||m.name||"")}</option>`).join(""):'<option value="">未返回模型</option>';msg.textContent=models.length?`已连接，找到 ${models.length} 个模型`:"连接成功，但没有读取到模型列表"}catch(e){msg.textContent="拉取失败："+(e?.message||e)}finally{btn.disabled=false}}));
-    document.querySelectorAll(".scg-api-test").forEach(btn=>btn.addEventListener("click",async()=>{const card=btn.closest(".scg-api-card"),url=card.querySelector(".scg-api-url")?.value.trim(),key=card.querySelector(".scg-api-key")?.value||"",msg=card.querySelector(".scg-api-test-result");btn.disabled=true;msg.textContent="正在测试连接…";try{await fetchApiModels(url,key);msg.textContent="连接成功"}catch(e){msg.textContent="连接失败："+(e?.message||e)}finally{btn.disabled=false}}));
-    document.querySelector("#scg-api-save")?.addEventListener("click",()=>{const old=getApiProfiles(),ps=[...document.querySelectorAll(".scg-api-card")].map((card,i)=>({name:card.querySelector(".scg-api-name")?.value.trim()||`副API ${i+1}`,url:card.querySelector(".scg-api-url")?.value.trim()||"",key:card.querySelector(".scg-api-key")?.value||"",model:card.querySelector(".scg-api-model")?.value||old[i]?.model||""})).filter(x=>x.url);setApiProfiles(ps);if(getActiveApi()>=ps.length)localStorage.setItem(STORAGE.activeApi,String(Math.max(0,ps.length-1)));if(getApiMode()==="secondary"&&!ps.length)setApiMode("main");renderPage();alert("副 API 已保存")});
+    document.querySelector("#scg-api-add")?.addEventListener("click",()=>{
+      const drafts=collectApiCardsFromDom();
+      drafts.push({name:`副API ${drafts.length+1}`,url:"",key:"",model:"",_expanded:true});
+      renderPage(drafts);
+    });
+    document.querySelectorAll(".scg-api-summary").forEach(btn=>btn.addEventListener("click",()=>{
+      btn.closest(".scg-api-card")?.classList.toggle("scg-api-collapsed");
+      refreshScrollContainer();
+      requestAnimationFrame(refreshScrollContainer);
+    }));
+    document.querySelectorAll(".scg-api-delete").forEach(btn=>btn.addEventListener("click",()=>{
+      const card=btn.closest(".scg-api-card"),i=Number(card.dataset.i);
+      const drafts=collectApiCardsFromDom();
+      drafts.splice(i,1);
+      const cleanToSave=drafts.filter(x=>x.url).map(({_expanded,...rest})=>rest);
+      setApiProfiles(cleanToSave);
+      if(getActiveApi()>=cleanToSave.length)storageSet(STORAGE.activeApi,String(Math.max(0,cleanToSave.length-1)));
+      if(!cleanToSave.length)setApiMode("main");
+      renderPage(drafts);
+    }));
+    document.querySelectorAll(".scg-api-fetch-models").forEach(btn=>btn.addEventListener("click",async()=>{
+      const card=btn.closest(".scg-api-card"),
+        url=card.querySelector(".scg-api-url")?.value.trim(),
+        key=card.querySelector(".scg-api-key")?.value||"",
+        sel=card.querySelector(".scg-api-model"),
+        prevModel=sel?.value||"",
+        msg=card.querySelector(".scg-api-test-result");
+      if(!url){msg.textContent="请先填写 API 地址";return}
+      btn.disabled=true;msg.textContent="正在拉取模型…";
+      try{
+        const data=await fetchApiModels(url,key);
+        const rawList=Array.isArray(data?.data)?data.data:Array.isArray(data?.models)?data.models:[];
+        const modelIds=rawList.map(m=>typeof m==="string"?m:String(m?.id||m?.name||"").replace(/^models\//,"")).filter(Boolean);
+        sel.innerHTML=modelIds.length
+          ?modelIds.map(id=>`<option value="${escapeHtml(id)}" ${id===prevModel?"selected":""}>${escapeHtml(id)}</option>`).join("")
+          :'<option value="">未返回模型</option>';
+        msg.textContent=modelIds.length?`已连接，找到 ${modelIds.length} 个模型`:"连接成功，但没有读取到模型列表";
+      }catch(e){
+        msg.textContent="拉取失败："+(e?.message||e);
+      }finally{
+        btn.disabled=false;
+      }
+    }));
+    document.querySelectorAll(".scg-api-test").forEach(btn=>btn.addEventListener("click",async()=>{
+      const card=btn.closest(".scg-api-card"),
+        url=card.querySelector(".scg-api-url")?.value.trim(),
+        key=card.querySelector(".scg-api-key")?.value||"",
+        msg=card.querySelector(".scg-api-test-result");
+      if(!url){msg.textContent="请先填写 API 地址";return}
+      btn.disabled=true;msg.textContent="正在测试连接…";
+      try{await fetchApiModels(url,key);msg.textContent="连接成功"}
+      catch(e){msg.textContent="连接失败："+(e?.message||e)}
+      finally{btn.disabled=false}
+    }));
+    document.querySelector("#scg-api-save")?.addEventListener("click",()=>{
+      const drafts=collectApiCardsFromDom();
+      const ps=drafts.filter(x=>x.url).map(({_expanded,...rest})=>rest);
+      setApiProfiles(ps);
+      if(getActiveApi()>=ps.length)storageSet(STORAGE.activeApi,String(Math.max(0,ps.length-1)));
+      if(getApiMode()==="secondary"&&!ps.length)setApiMode("main");
+      renderPage();
+      showToast(ps.length?`已保存 ${ps.length} 个副 API`:"已清空副 API（未填写地址的项已忽略）");
+    });
   }
+
   if(currentPage==="history"){
-    const h=getHistory();
-    document.querySelector("#scg-prev")?.addEventListener("click",()=>{currentHistory=(currentHistory-1+h.length)%h.length;renderPage()});
-    document.querySelector("#scg-next")?.addEventListener("click",()=>{currentHistory=(currentHistory+1)%h.length;renderPage()});
-    document.querySelector("#scg-delete-one")?.addEventListener("click",()=>{const a=getHistory();a.splice(currentHistory,1);setHistory(a);currentHistory=Math.min(currentHistory,a.length-1);renderPage()});
-    document.querySelector("#scg-clear-all")?.addEventListener("click",()=>{localStorage.removeItem(STORAGE.history);currentHistory=0;choices=[];clearPluginSelectionsFromInput();renderPage()});
+    document.querySelector("#scg-prev")?.addEventListener("click",()=>{
+      const h=getHistory();if(!h.length)return;
+      currentHistory=(currentHistory-1+h.length)%h.length;
+      renderPage();
+    });
+    document.querySelector("#scg-next")?.addEventListener("click",()=>{
+      const h=getHistory();if(!h.length)return;
+      currentHistory=(currentHistory+1)%h.length;
+      renderPage();
+    });
+    document.querySelector("#scg-delete-one")?.addEventListener("click",()=>{
+      const a=getHistory();if(!a.length)return;
+      a.splice(currentHistory,1);
+      setHistory(a);
+      currentHistory=Math.max(0,Math.min(currentHistory,a.length-1));
+      renderPage();
+    });
+    document.querySelector("#scg-clear-all")?.addEventListener("click",()=>{
+      storageRemove(STORAGE.history);
+      currentHistory=0;
+      choices=[];
+      lastStatusText="等待生成...";
+      clearPluginSelectionsFromInput();
+      renderPage();
+    });
   }
 }
-function showToast(message, duration=4500){
-  const old=document.querySelectorAll(".scg-toast"); old.forEach(x=>x.remove());
+
+function showToast(message,duration=4500){
+  document.querySelectorAll(".scg-toast").forEach(x=>x.remove());
   const toast=document.createElement("div");
   toast.className="scg-toast";
   toast.textContent=message;
-  // 挂到 html 最外层，避免手机端 body/主界面的 stacking context、transform 或 overflow 裁剪提示。
   (document.documentElement||document.body).appendChild(toast);
   requestAnimationFrame(()=>toast.classList.add("scg-toast-show"));
   const timer=setTimeout(()=>{
     toast.classList.remove("scg-toast-show");
     setTimeout(()=>toast.remove(),220);
   },duration);
-  toast.addEventListener("click",()=>{clearTimeout(timer);toast.remove();},{once:true});
+  toast.addEventListener("click",()=>{clearTimeout(timer);toast.remove()},{once:true});
 }
+
 function extractExistingOptions(msgs){
   const found=[];
   for(const m of msgs||[]){
@@ -525,20 +789,22 @@ function extractExistingOptions(msgs){
     const lines=text.split(/\n+/).map(x=>x.trim()).filter(Boolean);
     let inBlock=false;
     for(const line of lines){
-      if(/^\[剧情选项\]/.test(line)){inBlock=true;continue}
-      if(inBlock && /^(?:\[|<|【|#)/.test(line) && !/^(?:[①②③④⑤⑥⑦⑧⑨⑩]|\d+)[.、)]?\s*\[/.test(line)) {
-        if(/^\[.*?\]/.test(line) && !/^\[剧情选项\]/.test(line)) { /* keep scanning; some presets put metadata between entries */ }
-      }
-      if(inBlock && /^(?:[①②③④⑤⑥⑦⑧⑨⑩]|\d+)[.、)]?\s*\[/.test(line)){found.push(line);continue}
-      if(inBlock && found.length && /^(?:\[状态|\[角色状态|\[摘要|\[系统|\[时间)/.test(line))inBlock=false;
+      if(/^[\[【]\s*剧情选项\s*[\]】]/.test(line)){inBlock=true;continue}
+      if(inBlock&&OPTION_START_RE.test(line)){found.push(line);continue}
+      if(inBlock&&found.length&&/^(?:[\[【](?:状态|角色状态|摘要|系统|时间))/.test(line))inBlock=false;
     }
   }
   return [...new Set(found)].slice(-12);
 }
+
 function generatePrompt(ctx){
   const template=getTemplate();
-  const msgs=Array.isArray(ctx?.chat)?ctx.chat.slice(-getReadFloors()):[];
-  const story=msgs.map((m,i)=>{const role=m?.is_user?"用户":(m?.name||m?.role||"角色");return `【第 ${Math.max(1,(ctx.chat.length-msgs.length)+i+1)} 层｜${role}】\n${m?.mes||""}`}).join("\n\n");
+  const chat=Array.isArray(ctx?.chat)?ctx.chat:(Array.isArray(window.chat)?window.chat:[]);
+  const msgs=chat.slice(-getReadFloors());
+  const story=msgs.map((m,i)=>{
+    const role=m?.is_user?"用户":(m?.name||m?.role||"角色");
+    return `【第 ${Math.max(1,(chat.length-msgs.length)+i+1)} 层｜${role}】\n${m?.mes||""}`;
+  }).join("\n\n");
   const n=getExpectedCount(template);
   const existing=extractExistingOptions(msgs);
   const angles=[
@@ -552,15 +818,78 @@ function generatePrompt(ctx){
   const exclusion=existing.length?`\n\n【已有剧情选项｜仅用于避重，禁止复用】\n以下是当前正文中已经由预设生成过的剧情选项。它们不是本次生成的答案，而是“已经看过的方案”。\n${existing.map((x,i)=>`${i+1}. ${x}`).join("\n")}\n\n避重要求：\n- 不得照搬上述任何选项，也不得只替换几个词后输出近似版本。\n- 每个新选项都必须改变“核心行动”或“剧情切入点”，与已有选项形成实质性的不同。\n- 如果已有选项已经覆盖某个明显的行动方向，本次生成应主动绕开该方向，寻找其他合理路径。\n- 即使选项类型相同，也必须提供不同的行动目标、对象、方式或切入点。\n- 只有在剧情逻辑确实只能如此时才允许接近已有方案；正常情况下宁可选择次优但合理的替代路径，也不要重复。`:"";
   return `${template}\n\n【本插件的定位：独立重Roll / 备选选项】\n这是对正文中已经出现过的预设剧情选项进行“独立重Roll”，不是再次复述或润色原选项。你的任务是阅读当前正文后，主动寻找原选项没有覆盖的合理行动方向，生成一套真正可替代的备选方案。\n${angle}\n${exclusion}\n\n执行要求：严格按照上述模板中的选项类型生成 ${n} 个选项；保留每个选项的编号和 [类型] 标签，以便插件识别。不要添加解释、前言或结果。\n\n当前剧情：\n${story}`;
 }
-function apiBase(url){let u=String(url||"").trim().replace(/\/$/,"");u=u.replace(/\/chat\/completions$/i,"");return /\/v1$/i.test(u)?u:u+"/v1"}
-async function fetchApiModels(url,key){const r=await fetch(apiBase(url)+"/models",{headers:key?{Authorization:`Bearer ${key}`}:{}});if(!r.ok)throw new Error(`HTTP ${r.status}`);return await r.json()}
-async function generateViaSecondary(ctx,prompt){const ps=getApiProfiles();if(!ps.length)throw new Error("尚未设置副 API，请先在设置 → 副 API 中添加");const p=ps[Math.min(getActiveApi(),ps.length-1)];if(!p.model)throw new Error(`副 API「${p.name||"未命名"}」尚未选择模型，请先拉取模型并选择`);const r=await fetch(apiBase(p.url)+"/chat/completions",{method:"POST",headers:{"Content-Type":"application/json",...(p.key?{Authorization:`Bearer ${p.key}`}:{})},body:JSON.stringify({model:p.model,messages:[{role:"user",content:prompt}],temperature:0.8})});if(!r.ok)throw new Error(`副 API 请求失败：HTTP ${r.status}`);const data=await r.json();return data?.choices?.[0]?.message?.content||data?.choices?.[0]?.text||""}
-async function generateChoices(){
-  if(generating)return;generating=true;const btn=document.querySelector("#scg-generate"),status=document.querySelector("#scg-status");if(btn){btn.disabled=true;btn.textContent="生成中..."}if(status)status.textContent="正在生成剧情选项，请稍候...";
-  try{const ctx=SillyTavern.getContext();const floor=floorFromContext(ctx);maybeClearOldHistory(floor);const prompt=generatePrompt(ctx); const result=getApiMode()==="secondary"?await generateViaSecondary(ctx,prompt):await ctx.generateRaw({prompt});const parsed=parseGenerated(result);if(!parsed.length)throw new Error("AI返回内容无法识别为剧情选项");choices=parsed;clearPluginSelectionsFromInput();saveHistory();currentHistory=0;if(status)status.textContent=`已生成 ${choices.length} 个剧情选项${floor!=null?` · 剧情楼层 ${floor}`:""}`;showToast(`剧情选项已生成完毕 · 共 ${choices.length} 项`);renderChoices();}
-  catch(e){if(status)status.textContent="生成失败："+(e?.message||e);showToast("剧情选项生成失败",4500);}
-  finally{generating=false;if(btn){btn.disabled=false;btn.textContent="重新生成剧情选项"}}
+
+function apiBase(url){
+  let u=String(url||"").trim().replace(/\/+$/,"");
+  u=u.replace(/\/chat\/completions$/i,"").replace(/\/models$/i,"").replace(/\/+$/,"");
+  if(/\/v\d+(?:beta)?(?:\/openai)?$/i.test(u)||/\/openai$/i.test(u))return u;
+  return u+"/v1";
 }
+async function fetchApiModels(url,key){
+  const r=await fetch(apiBase(url)+"/models",{headers:key?{Authorization:`Bearer ${key}`}:{}});
+  if(!r.ok)throw new Error(`HTTP ${r.status}`);
+  return await r.json();
+}
+async function generateViaSecondary(ctx,prompt){
+  const ps=getApiProfiles();
+  if(!ps.length)throw new Error("尚未设置副 API，请先在设置 → 副 API 中添加");
+  const p=ps[Math.min(getActiveApi(),ps.length-1)];
+  if(!p.model)throw new Error(`副 API「${p.name||"未命名"}」尚未选择模型，请先拉取模型并选择`);
+  const r=await fetch(apiBase(p.url)+"/chat/completions",{
+    method:"POST",
+    headers:{"Content-Type":"application/json",...(p.key?{Authorization:`Bearer ${p.key}`}:{})},
+    body:JSON.stringify({model:p.model,messages:[{role:"user",content:prompt}],temperature:0.8})
+  });
+  if(!r.ok)throw new Error(`副 API 请求失败：HTTP ${r.status}`);
+  const data=await r.json();
+  return data?.choices?.[0]?.message?.content||data?.choices?.[0]?.text||"";
+}
+async function generateViaMain(ctx,prompt){
+  if(!ctx)throw new Error("未获取到酒馆上下文，请稍候重试");
+  if(typeof ctx.generateRaw==="function"){
+    return await ctx.generateRaw({prompt});
+  }
+  if(typeof ctx.generateQuietPrompt==="function"){
+    return await ctx.generateQuietPrompt({quietPrompt:prompt});
+  }
+  throw new Error("当前酒馆环境未提供主 API 生成接口，请切换为副 API");
+}
+
+async function generateChoices(){
+  if(generating)return;
+  generating=true;
+  lastStatusText="正在生成剧情选项，请稍候...";
+  const updateMainUi=()=>{
+    const btn=document.querySelector("#scg-generate");
+    const status=document.querySelector("#scg-status");
+    if(btn){btn.disabled=generating;btn.innerHTML=getGenerateButtonHtml()}
+    if(status)status.textContent=lastStatusText;
+  };
+  updateMainUi();
+  try{
+    const ctx=getContextSafe();
+    const floor=floorFromContext(ctx);
+    maybeClearOldHistory(floor);
+    const prompt=generatePrompt(ctx);
+    const result=getApiMode()==="secondary"?await generateViaSecondary(ctx,prompt):await generateViaMain(ctx,prompt);
+    const parsed=parseGenerated(result);
+    if(!parsed.length)throw new Error("AI返回内容无法识别为剧情选项");
+    choices=parsed;
+    clearPluginSelectionsFromInput();
+    saveHistory();
+    currentHistory=0;
+    lastStatusText=`已生成 ${choices.length} 个剧情选项${floor!=null?` · 剧情楼层 ${floor}`:""}`;
+    showToast(`剧情选项已生成完毕 · 共 ${choices.length} 项`);
+    if(document.querySelector("#scg-overlay")&&currentPage==="main")renderChoices();
+  }catch(e){
+    lastStatusText="生成失败："+(e?.message||e);
+    showToast("剧情选项生成失败",4500);
+  }finally{
+    generating=false;
+    updateMainUi();
+  }
+}
+
 function resetInputBridgeAfterSend(){
   const input=getInput();
   inputBridgeExternal="";
@@ -568,95 +897,311 @@ function resetInputBridgeAfterSend(){
   inputBridgeReady=false;
   selected=[];
   pluginAnchors.clear();
+  pluginRanges=[];
   if(input){
-    // SillyTavern 某些发送路径会在 MESSAGE_SENT 后才清空 textarea；
-    // 再补一次清理，避免插件的历史组合文本留在 input。
     inputBridgeSyncing=true;
     setTimeout(()=>{
       const current=getInput();
-      if(current){
+      if(current&&current.value){
         const setter=Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,"value")?.set;
         if(setter)setter.call(current,"");else current.value="";
         current.dispatchEvent(new Event("input",{bubbles:true}));
       }
       inputBridgeSyncing=false;
+      if(document.querySelector("#scg-overlay")&&currentPage==="main")renderChoices();
     },0);
   }
 }
+
+let boundEventSource=null;
 function initSendCleanup(){
   try{
-    const ctx=SillyTavern?.getContext?.();
+    const ctx=getContextSafe();
     const source=ctx?.eventSource;
     const types=ctx?.event_types||{};
-    const names=[types.MESSAGE_SENT,types.USER_MESSAGE_RENDERED].filter(Boolean);
-    for(const name of names){
-      if(source?.on)source.on(name,()=>resetInputBridgeAfterSend());
+    if(!source||typeof source.on!=="function"||boundEventSource===source)return;
+    const sendNames=[types.MESSAGE_SENT,types.USER_MESSAGE_RENDERED].filter(Boolean);
+    if(!sendNames.length)return;
+    boundEventSource=source;
+    for(const name of sendNames){
+      source.on(name,()=>resetInputBridgeAfterSend());
+    }
+    if(types.CHAT_CHANGED){
+      source.on(types.CHAT_CHANGED,()=>{
+        inputBridgeExternal="";
+        inputBridgeComposed="";
+        inputBridgeReady=false;
+        selected=[];
+        pluginAnchors.clear();
+        pluginRanges=[];
+        if(document.querySelector("#scg-overlay"))renderPage();
+      });
+    }
+    if(types.APP_READY){
+      source.on(types.APP_READY,()=>syncEntries());
     }
   }catch(e){}
 }
-window.addEventListener("resize",()=>{if(document.querySelector("#scg-overlay")){refreshScrollContainer();requestAnimationFrame(refreshScrollContainer);}}, {passive:true});
-if(window.visualViewport)window.visualViewport.addEventListener("resize",()=>{if(document.querySelector("#scg-overlay")){refreshScrollContainer();requestAnimationFrame(refreshScrollContainer);}}, {passive:true});
 
+window.addEventListener("resize",()=>{if(document.querySelector("#scg-overlay")){refreshScrollContainer();requestAnimationFrame(refreshScrollContainer)}},{passive:true});
+if(window.visualViewport)window.visualViewport.addEventListener("resize",()=>{if(document.querySelector("#scg-overlay")){refreshScrollContainer();requestAnimationFrame(refreshScrollContainer)}},{passive:true});
+
+let activeEscHandler=null;
 function openPanel(){
   prepareInputBridge();
   if(document.querySelector("#scg-overlay"))return;
-  // 手机端 SillyTavern 的主界面/抽屉可能带有 transform 或 overflow，
-  // 直接把弹窗放进这些容器时会被裁剪成一小条。
-  // 因此使用独立的全屏遮罩，并直接挂到 <html>，让弹窗脱离 ST 内容容器。
   const overlay=document.createElement("div");
   overlay.id="scg-overlay";
   overlay.innerHTML=`<div id="scg-panel" role="dialog" aria-modal="true"><div id="scg-header"><div id="scg-title"><span class="scg-title-icon"><i class="fa-solid fa-wand-magic-sparkles"></i></span><span class="scg-title-copy"><strong>剧情选项生成器</strong><small>Story Choice Generator</small></span></div><button id="scg-close" type="button" aria-label="关闭">×</button></div><div id="scg-content"></div></div>`;
   (document.documentElement||document.body).appendChild(overlay);
-  const p=overlay.querySelector("#scg-panel");
   const close=overlay.querySelector("#scg-close");
-  const closePanel=()=>overlay.remove();
+  const closePanel=()=>{
+    if(activeEscHandler){
+      document.removeEventListener("keydown",activeEscHandler,true);
+      activeEscHandler=null;
+    }
+    overlay.remove();
+  };
   close.onclick=closePanel;
-  overlay.addEventListener("click",e=>{if(e.target===overlay)closePanel();});
-  document.addEventListener("keydown",function esc(e){if(e.key==="Escape"){closePanel();document.removeEventListener("keydown",esc,true);}},true);
+  let pointerStartedOnOverlay=false;
+  overlay.addEventListener("pointerdown",e=>{pointerStartedOnOverlay=(e.target===overlay)});
+  overlay.addEventListener("click",e=>{if(pointerStartedOnOverlay&&e.target===overlay)closePanel();pointerStartedOnOverlay=false});
+  activeEscHandler=function(e){if(e.key==="Escape")closePanel()};
+  document.addEventListener("keydown",activeEscHandler,true);
   renderPage();
 }
-function openPanelFromMenu(ev){
-  if(ev){ev.preventDefault();ev.stopPropagation();}
-  // 移动端 SillyTavern 的魔棒菜单会在点击后立即处理父级事件。
-  // 延迟一个事件循环再创建弹窗，避免弹窗被菜单的收起/重绘逻辑一起移除。
-  setTimeout(()=>openPanel(),30);
+
+function injectEntryCompatStyle(){
+  if(document.querySelector("#scg-entry-compat-style"))return;
+  const st=document.createElement("style");
+  st.id="scg-entry-compat-style";
+  st.textContent=`
+    #scg-entry,.scg-wand-entry{white-space:nowrap;cursor:pointer;user-select:none;-webkit-user-select:none}
+    #scg-bottom-bar{display:flex;align-items:center;justify-content:center;gap:6px;width:100%;padding:5px 10px;font-size:12.5px;cursor:pointer;user-select:none;-webkit-user-select:none;opacity:.88;transition:opacity .15s ease,background .15s ease;border-radius:6px}
+    #scg-bottom-bar:hover{opacity:1;background:rgba(128,128,128,.12)}
+  `;
+  (document.head||document.documentElement).appendChild(st);
 }
-function scan(){
- if(document.querySelector("#scg-entry"))return;
- // 优先使用原有 SillyTavern 菜单定位方式，保持原版入口行为不变。
- for(let e of document.querySelectorAll("div,button")){
-  if((e.textContent||"").includes("翻译输入")&&(e.textContent||"").includes("翻译聊天")){
-   let x=document.createElement("div");
-   x.id="scg-entry";
-   x.setAttribute("role","button");
-   x.setAttribute("tabindex","0");
-   x.innerHTML='<i class="fa-solid fa-list"></i> 剧情选项生成器';
-   x.addEventListener("click",openPanelFromMenu,true);
-   x.addEventListener("pointerup",openPanelFromMenu,true);
-   x.addEventListener("touchend",openPanelFromMenu,{capture:true,passive:false});
-   x.addEventListener("keydown",e=>{if(e.key==="Enter"||e.key===" ")openPanelFromMenu(e)},true);
-   e.appendChild(x);
-   return;
+
+let lastMenuTriggerAt=0;
+function closeWandMenuCleanly(){
+  for(const menu of document.querySelectorAll("#extensionsMenu, #extensions_menu")){
+    try{
+      if(window.jQuery&&window.jQuery(menu).is(":visible")){
+        window.jQuery(menu).hide();
+        continue;
+      }
+    }catch(e){}
+    if(menu.style&&getComputedStyle(menu).display!=="none"){
+      menu.style.display="none";
+    }
   }
- }
- // TT 酒馆的魔棒菜单使用 #extensionsMenu；当菜单文案与 ST 不同时，
- // 直接向该原生菜单添加入口，不依赖翻译插件的菜单文字。
- const menu=document.querySelector("#extensionsMenu");
- if(menu){
-  let x=document.createElement("div");
-  x.id="scg-entry";
-  x.className="list-group-item flex-container flexGap5";
-  x.setAttribute("role","button");
-  x.setAttribute("tabindex","0");
-  x.innerHTML='<div class="fa-solid fa-list extensionsMenuExtensionButton"></div><span>剧情选项生成器</span>';
-  x.addEventListener("click",openPanelFromMenu,true);
-  x.addEventListener("pointerup",openPanelFromMenu,true);
-  x.addEventListener("touchend",openPanelFromMenu,{capture:true,passive:false});
-  x.addEventListener("keydown",e=>{if(e.key==="Enter"||e.key===" ")openPanelFromMenu(e)},true);
-  menu.appendChild(x);
- }
 }
-initInputBridge();
-initSendCleanup();
-new MutationObserver(scan).observe(document.body,{childList:true,subtree:true});setTimeout(scan,2000);
+
+function triggerOpenFromEntry(ev,fromMenu){
+  const now=Date.now();
+  if(now-lastMenuTriggerAt<380){
+    if(ev){ev.preventDefault();ev.stopPropagation()}
+    return;
+  }
+  lastMenuTriggerAt=now;
+  if(ev){ev.preventDefault();ev.stopPropagation()}
+  setTimeout(()=>{
+    if(fromMenu)closeWandMenuCleanly();
+    openPanel();
+  },30);
+}
+
+function bindSafeTapEvents(el,fromMenu){
+  let startX=0,startY=0,pressing=false,moved=false;
+  const onStart=e=>{
+    const pt=e.touches?.[0]||e;
+    startX=Number(pt?.clientX)||0;
+    startY=Number(pt?.clientY)||0;
+    pressing=true;
+    moved=false;
+  };
+  const onMove=e=>{
+    if(!pressing)return;
+    const pt=e.touches?.[0]||e;
+    if(!pt)return;
+    if(Math.hypot((Number(pt.clientX)||0)-startX,(Number(pt.clientY)||0)-startY)>12)moved=true;
+  };
+  const onCancel=()=>{pressing=false};
+  el.addEventListener("pointerdown",onStart,{passive:true});
+  el.addEventListener("pointermove",onMove,{passive:true});
+  el.addEventListener("pointercancel",onCancel,{passive:true});
+  el.addEventListener("touchstart",onStart,{passive:true});
+  el.addEventListener("touchmove",onMove,{passive:true});
+  el.addEventListener("touchcancel",onCancel,{passive:true});
+  el.addEventListener("touchend",e=>{
+    const wasMoved=moved;
+    pressing=false;
+    if(!wasMoved)triggerOpenFromEntry(e,fromMenu);
+  },{capture:true,passive:false});
+  el.addEventListener("pointerup",e=>{
+    const wasMoved=moved;
+    pressing=false;
+    if(!wasMoved)triggerOpenFromEntry(e,fromMenu);
+  },true);
+  el.addEventListener("click",e=>{
+    const wasMoved=moved;
+    pressing=false;
+    moved=false;
+    if(!wasMoved)triggerOpenFromEntry(e,fromMenu);
+  },true);
+  el.addEventListener("keydown",e=>{
+    if(e.key==="Enter"||e.key===" ")triggerOpenFromEntry(e,fromMenu);
+  },true);
+}
+
+function isPageWrapper(el){
+  if(!el||el===document.body||el===document.documentElement)return true;
+  const badIds=new Set(["sheld","form_sheld","send_form","chat","top-bar","top-settings-holder","scg-overlay","scg-panel","nonQRFormItems","movingDivs"]);
+  if(badIds.has(el.id)||el.closest("#scg-overlay"))return true;
+  // 若该容器包裹了聊天区或主输入框，则属于外层页面骨架，绝不是魔棒弹出菜单本身
+  if(el.querySelector?.("#chat, #send_textarea, #sheld"))return true;
+  return false;
+}
+
+function findTranslateWandContainers(){
+  // 完全兼容 1.5.36 在电脑本地 & 手机本地酒馆的菜单定位方式：
+  // 取最外层（非页面骨架）同时包含“翻译输入”与“翻译聊天”的菜单容器。
+  const results=[];
+  for(const e of document.querySelectorAll("div,ul,nav,button")){
+    if(isPageWrapper(e))continue;
+    const txt=e.textContent||"";
+    const hasZh=txt.includes("翻译输入")&&txt.includes("翻译聊天");
+    const hasEn=txt.includes("Translate Input")&&txt.includes("Translate Chat");
+    if(hasZh||hasEn){
+      // 若已有祖先菜单容器被收录，跳过内部子块（避免塞进被折叠的子分组内）
+      if(results.some(r=>r.contains(e)))continue;
+      results.push(e);
+    }
+  }
+  return results;
+}
+
+function collectAllWandTargets(){
+  const targets=[];
+  const addTarget=el=>{
+    if(!el||isPageWrapper(el))return;
+    // 若与已收录容器存在父子包含关系，优先保留标准 #extensionsMenu，否则保留外层菜单容器
+    const idx=targets.findIndex(t=>t===el||t.contains(el)||el.contains(t));
+    if(idx>=0){
+      if(el.id==="extensionsMenu"||el.id==="extensions_menu")targets[idx]=el;
+      return;
+    }
+    targets.push(el);
+  };
+  // 1. 原版/美化版翻译菜单容器（1.5.36 本地端验证路径）
+  for(const t of findTranslateWandContainers())addTarget(t);
+  // 2. 原生及 TT 酒馆魔棒菜单 #extensionsMenu（1.5.38 TT 端验证路径）
+  for(const m of document.querySelectorAll("#extensionsMenu, #extensions_menu"))addTarget(m);
+  // 3. 兜底：任何包含原生魔棒按钮图标类 .extensionsMenuExtensionButton 的列表容器
+  if(!targets.length){
+    const extBtn=document.querySelector(".extensionsMenuExtensionButton");
+    const listParent=extBtn?.closest(".list-group, [id*='extensionsMenu'], [class*='extensionsMenu']");
+    if(listParent)addTarget(listParent);
+  }
+  return targets;
+}
+
+function createWandEntryElement(assignPrimaryId){
+  const item=document.createElement("div");
+  if(assignPrimaryId&&!document.querySelector("#scg-entry"))item.id="scg-entry";
+  item.className="list-group-item flex-container flexGap5 interactable scg-wand-entry";
+  item.setAttribute("role","button");
+  item.setAttribute("tabindex","0");
+  item.innerHTML='<div class="fa-solid fa-list extensionsMenuExtensionButton"></div><span>剧情选项生成器</span>';
+  bindSafeTapEvents(item,true);
+  return item;
+}
+
+function ensureWandEntry(){
+  // 清理早期可能遗留的外层包装盒
+  document.querySelectorAll("#scg_wand_container").forEach(w=>w.remove());
+  const targets=collectAllWandTargets();
+  if(!targets.length)return;
+  // 移除已经不在有效目标容器内的孤立入口
+  document.querySelectorAll(".scg-wand-entry, #scg-entry").forEach(el=>{
+    if(!targets.some(t=>t.contains(el)))el.remove();
+  });
+  targets.forEach((menu,idx)=>{
+    if(menu.querySelector(".scg-wand-entry, #scg-entry"))return;
+    const item=createWandEntryElement(idx===0);
+    menu.appendChild(item);
+  });
+  // 确保魔棒按钮本身不被隐藏
+  const wandBtn=document.querySelector("#extensionsMenuButton");
+  if(wandBtn&&wandBtn.style.display==="none")wandBtn.style.removeProperty("display");
+}
+
+function removeWandEntry(){
+  document.querySelectorAll("#scg_wand_container, .scg-wand-entry, #scg-entry").forEach(el=>el.remove());
+}
+
+function ensureBottomEntry(){
+  if(document.querySelector("#scg-bottom-bar"))return;
+  const host=document.querySelector("#form_sheld")||document.querySelector("#sheld");
+  if(!host)return;
+  const bar=document.createElement("div");
+  bar.id="scg-bottom-bar";
+  bar.setAttribute("role","button");
+  bar.setAttribute("tabindex","0");
+  bar.innerHTML='<i class="fa-solid fa-list"></i><span>剧情选项生成器</span>';
+  bindSafeTapEvents(bar,false);
+  host.appendChild(bar);
+}
+
+function removeBottomEntry(){
+  document.querySelector("#scg-bottom-bar")?.remove();
+}
+
+let wandBtnHooked=null;
+function hookWandButton(){
+  const btn=document.querySelector("#extensionsMenuButton");
+  if(btn&&wandBtnHooked!==btn){
+    wandBtnHooked=btn;
+    btn.addEventListener("click",()=>syncEntries(),{passive:true});
+    btn.addEventListener("touchend",()=>syncEntries(),{passive:true});
+  }
+}
+
+function syncEntries(){
+  injectEntryCompatStyle();
+  initSendCleanup();
+  hookWandButton();
+  const mode=getEntryMode();
+  if(mode==="wand"||mode==="both")ensureWandEntry();else removeWandEntry();
+  if(mode==="bottom"||mode==="both")ensureBottomEntry();else removeBottomEntry();
+}
+
+let scanScheduled=false;
+function scheduleScan(){
+  if(scanScheduled)return;
+  scanScheduled=true;
+  requestAnimationFrame(()=>{
+    scanScheduled=false;
+    syncEntries();
+  });
+}
+
+function boot(){
+  initInputBridge();
+  syncEntries();
+  const root=document.body||document.documentElement;
+  if(root){
+    new MutationObserver(scheduleScan).observe(root,{childList:true,subtree:true});
+  }
+  setTimeout(syncEntries,600);
+  setTimeout(syncEntries,1800);
+  setTimeout(syncEntries,3500);
+}
+
+if(document.readyState==="loading"){
+  document.addEventListener("DOMContentLoaded",boot,{once:true});
+}else{
+  boot();
+}
 })();
