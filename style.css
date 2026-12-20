@@ -518,7 +518,7 @@
 /* v1.5.41 — multi-select entry toggles, quick bar chip & MUJI edge-snapping floating ball */
 #scg-overlay #scg-panel .scg-entry-checks{
   display:grid!important;
-  grid-template-columns:repeat(3,minmax(0,1fr))!important;
+  grid-template-columns:repeat(4,minmax(0,1fr))!important;
   gap:6px!important;
   margin-top:2px!important;
 }
@@ -873,41 +873,21 @@
     padding:11px 34px 11px 4px;
   }
 }
-/* v1.5.48 — 下一章 Inline Floor Option Box & Dual Mode Controls */
-#scg-overlay #scg-panel .scg-header-right{
-  display:inline-flex!important;
-  align-items:center!important;
-  gap:6px!important;
-  flex:0 0 auto!important;
-}
-#scg-overlay #scg-panel button#scg-to-inline{
-  display:inline-flex!important;
-  align-items:center!important;
-  justify-content:center!important;
-  gap:4px!important;
-  width:auto!important;
-  min-height:26px!important;
-  height:26px!important;
-  margin:0!important;
-  padding:0 8px!important;
-  border:1px solid var(--scg-border)!important;
-  border-radius:4px!important;
-  background:var(--scg-card)!important;
-  color:var(--scg-muted)!important;
-  font-size:10.5px!important;
-  font-weight:550!important;
-  white-space:nowrap!important;
-}
-#scg-overlay #scg-panel button#scg-to-inline:hover{
-  color:var(--scg-text)!important;
-  border-color:var(--scg-accent)!important;
-  background:var(--scg-hover)!important;
+
+/* v1.5.49 — 下一章 4-Entry Option Box, Per-Floor History Bar & Conditional AutoGen */
+#scg-overlay #scg-panel #scg-autogen-wrap[hidden]{
+  display:none!important;
 }
 #scg-overlay #scg-panel .scg-duo-checks{
   display:grid!important;
   grid-template-columns:repeat(2,minmax(0,1fr))!important;
   gap:6px!important;
   margin-top:2px!important;
+}
+@media(max-width:390px){
+  #scg-overlay #scg-panel .scg-entry-checks{
+    grid-template-columns:repeat(2,minmax(0,1fr))!important;
+  }
 }
 .mes.editing #scg-inline-box{
   display:none!important;
@@ -968,10 +948,6 @@
   --scg-hover:color-mix(in srgb,var(--SmartThemeQuoteColor,#8a9a86) 10%,transparent);
   --scg-accent:var(--SmartThemeQuoteColor,#777b67);
 }
-#scg-inline-box.scg-ibox-flash{
-  border-color:var(--scg-accent)!important;
-  box-shadow:0 0 0 2px color-mix(in srgb,var(--scg-accent) 26%,transparent)!important;
-}
 #scg-inline-box .scg-ibox-bar{
   display:flex!important;
   align-items:center!important;
@@ -990,7 +966,7 @@
 #scg-inline-box button.scg-ibox-toggle{
   display:inline-flex!important;
   align-items:center!important;
-  gap:7px!important;
+  gap:6px!important;
   flex:1 1 auto!important;
   min-width:0!important;
   width:auto!important;
@@ -1010,6 +986,12 @@
 }
 #scg-inline-box:not(.is-collapsed) .scg-ibox-arrow{
   transform:rotate(90deg)!important;
+}
+#scg-inline-box .scg-ibox-brand{
+  font-size:11.5px!important;
+  color:var(--scg-accent)!important;
+  flex:0 0 auto!important;
+  margin-left:1px!important;
 }
 #scg-inline-box .scg-ibox-title{
   font-size:12.5px!important;
@@ -1045,7 +1027,7 @@
 #scg-inline-box .scg-ibox-actions{
   display:inline-flex!important;
   align-items:center!important;
-  gap:4px!important;
+  gap:5px!important;
   flex:0 0 auto!important;
 }
 #scg-inline-box button.scg-ibox-gen{
@@ -1095,7 +1077,7 @@
 }
 #scg-inline-box .scg-ibox-body{
   display:block!important;
-  padding:6px 12px 10px!important;
+  padding:6px 12px 9px!important;
   border-top:1px solid var(--scg-border)!important;
   background:var(--scg-bg)!important;
 }
@@ -1178,6 +1160,49 @@
   white-space:pre-wrap!important;
   word-break:break-word!important;
   color:var(--scg-muted)!important;
+}
+#scg-inline-box .scg-ibox-foot{
+  display:grid!important;
+  grid-template-columns:30px 1fr 30px!important;
+  align-items:center!important;
+  gap:6px!important;
+  margin-top:8px!important;
+  padding-top:2px!important;
+}
+#scg-inline-box .scg-ibox-foot[hidden]{
+  display:none!important;
+}
+#scg-inline-box button.scg-ibox-nav{
+  display:inline-grid!important;
+  place-items:center!important;
+  width:30px!important;
+  height:25px!important;
+  min-width:30px!important;
+  min-height:25px!important;
+  margin:0!important;
+  padding:0!important;
+  border:1px solid var(--scg-border)!important;
+  border-radius:4px!important;
+  background:var(--scg-card)!important;
+  color:var(--scg-text)!important;
+  font-size:11.5px!important;
+  line-height:1!important;
+}
+#scg-inline-box button.scg-ibox-nav:hover:not(:disabled){
+  border-color:var(--scg-accent)!important;
+  background:var(--scg-hover)!important;
+}
+#scg-inline-box button.scg-ibox-nav:disabled{
+  opacity:.36!important;
+  cursor:default!important;
+}
+#scg-inline-box .scg-ibox-foot-info{
+  text-align:center!important;
+  font-size:10.5px!important;
+  color:var(--scg-muted)!important;
+  letter-spacing:.02em!important;
+  user-select:none!important;
+  -webkit-user-select:none!important;
 }
 @media(max-width:420px){
   #scg-inline-box .scg-ibox-bar{
