@@ -1213,3 +1213,19 @@
     padding:5px 9px 8px!important;
   }
 }
+
+/* v1.5.50 — 3-Tier Timing Controls & Stream-Safe Hidden <scg_choices> Tag */
+scg_choices{
+  display:none!important;
+}
+#scg-overlay #scg-panel .scg-trio-checks{
+  display:flex!important;
+  flex-direction:column!important;
+  gap:6px!important;
+  margin-top:2px!important;
+}
+#scg-overlay #scg-panel .scg-trio-checks button.scg-entry-check{
+  justify-content:flex-start!important;
+  padding:6px 10px!important;
+  text-align:left!important;
+}

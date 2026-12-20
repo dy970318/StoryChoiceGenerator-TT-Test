@@ -1,6 +1,6 @@
 {
   "display_name": "下一章（剧情选项生成器）",
-  "version": "1.5.49",
+  "version": "1.5.50",
   "js": "index.js",
   "css": "style.css",
   "loading_order": 10,
