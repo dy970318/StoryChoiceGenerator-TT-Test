@@ -1,6 +1,6 @@
 (()=>{
 "use strict";
-console.log("[NextChapter / StoryChoiceGenerator] v1.5.50 Loaded · 3-Tier Timing with Zero-Wait Same-Request Inline Sync & Clean Stripping · 3-Platform Universal");
+console.log("[NextChapter / StoryChoiceGenerator] v1.5.51 Loaded · Full Audit Bugfix Release (Sync Injection Recovery, Multi-Swipe Memory & Floor Reindex) · 3-Platform Universal");
 
 const STORAGE={
   history:"scg-history",
@@ -756,7 +756,7 @@ async function generateSmartTemplate(){
       btn.disabled=generatingTemplate;
       btn.innerHTML=generatingTemplate
         ?`<i class="fa-solid fa-arrows-rotate fa-spin"></i><span>生成中…</span>`
-        :`<i class="fa-solid fa-wand-magic-sparkles"></i><span>生成提示词</span>`;
+        :`<i class="fa-solid fa-feather-pointed"></i><span>生成提示词</span>`;
     }
     if(st){
       st.hidden=!lastTplGenStatus;
@@ -785,6 +785,7 @@ async function generateSmartTemplate(){
     showToast("智能生成提示词失败",4000);
   }finally{
     generatingTemplate=false;
+    syncPromptInjectionState();
     syncTplGenUi();
   }
 }
@@ -1301,19 +1302,64 @@ function renderPresetScanResult(){
   requestAnimationFrame(refreshScrollContainer);
 }
 
-function getFloorHistoryRecords(floor){
+function getCurrentSwipeKey(ctx,floor){
+  try{
+    const chat=Array.isArray(ctx?.chat)?ctx.chat:(Array.isArray(window.chat)?window.chat:[]);
+    const idx=(typeof floor==="number"&&floor>=1)?floor-1:chat.length-1;
+    const msg=chat[idx];
+    if(msg&&Number.isInteger(msg.swipe_id))return msg.swipe_id;
+  }catch(e){}
+  return null;
+}
+function getFloorHistoryRecords(floor,preferCurrentSwipe=true){
   const h=getHistory();
   if(floor==null){
     return choices.length?[{time:"",floor:null,choices}]:[];
   }
-  return h.filter(r=>r&&r.floor===floor&&Array.isArray(r.choices)&&r.choices.length>0);
+  const allFloor=h.filter(r=>r&&r.floor===floor&&Array.isArray(r.choices)&&r.choices.length>0);
+  if(!preferCurrentSwipe||!allFloor.length)return allFloor;
+  const curSwipe=getCurrentSwipeKey(getContextSafe(),floor);
+  if(curSwipe==null)return allFloor;
+  // 若当前楼层记录带有 swipeId，优先展示属于当前这一个 Swipe 分支的选项记录；若当前 Swipe 尚未单独生成过，则返回空以便用户按需为新 Swipe 生成（旧记录仍在全局历史中完整保留，切回原 Swipe 自动恢复！）
+  const hasAnySwipeTagged=allFloor.some(r=>Number.isInteger(r.swipeId));
+  if(!hasAnySwipeTagged)return allFloor;
+  return allFloor.filter(r=>r.swipeId===curSwipe||r.swipeId==null);
 }
 function saveHistory(explicitFloor){
+  const ctx=getContextSafe();
   const h=getHistory();
-  const floor=explicitFloor!==undefined?explicitFloor:floorFromContext(getContextSafe());
-  h.unshift({time:new Date().toLocaleString(),floor,choices:choices.map(x=>({...x}))});
+  const floor=explicitFloor!==undefined?explicitFloor:floorFromContext(ctx);
+  const swipeId=getCurrentSwipeKey(ctx,floor);
+  h.unshift({time:new Date().toLocaleString(),floor,swipeId,choices:choices.map(x=>({...x}))});
   while(h.length>getHistoryLimit())h.pop();
   setHistory(h);
+}
+function pruneOrphanedTopFloorHistory(){
+  const ctx=getContextSafe();
+  const currentMaxFloor=floorFromContext(ctx);
+  if(typeof currentMaxFloor!=="number")return;
+  const h=getHistory();
+  if(!h.length)return;
+  // 当用户在酒馆删除了最新楼层（导致总楼层数变小）时，清理或归档大于当前最大楼层号的悬空楼层绑定，防止新发一层同号楼层时串出已删旧楼层的选项
+  let changed=false;
+  for(const item of h){
+    if(typeof item?.floor==="number"&&item.floor>currentMaxFloor){
+      item.floor=null;
+      item.time=(item.time||"")+(/（已删楼层）/.test(item.time||"")?"":"（已删楼层）");
+      changed=true;
+    }
+  }
+  if(changed)setHistory(h);
+  if(typeof choicesFloor==="number"&&choicesFloor>currentMaxFloor){
+    const latestHere=getFloorHistoryRecords(currentMaxFloor,true)[0];
+    if(latestHere){
+      choices=latestHere.choices.map(x=>({...x}));
+      choicesFloor=currentMaxFloor;
+    }else{
+      choices=[];
+      choicesFloor=null;
+    }
+  }
 }
 function maybeClearOldHistory(currentFloor){
   if(currentFloor==null)return;
@@ -1380,7 +1426,7 @@ function historyPage(){
 function templatePage(){
   const genBtnHtml=generatingTemplate
     ?`<i class="fa-solid fa-arrows-rotate fa-spin"></i><span>生成中…</span>`
-    :`<i class="fa-solid fa-wand-magic-sparkles"></i><span>生成提示词</span>`;
+    :`<i class="fa-solid fa-feather-pointed"></i><span>生成提示词</span>`;
   return `<div class="scg-page"><div class="scg-page-head"><button class="scg-back" type="button">← 返回</button><b>提示词模板</b></div>
   <div class="scg-tpl-tools">
     <div class="scg-field" style="margin:0!important">
@@ -1749,9 +1795,22 @@ function bindPage(){
     });
     document.querySelector("#scg-delete-one")?.addEventListener("click",()=>{
       const a=getHistory();if(!a.length)return;
+      const removed=a[currentHistory];
       a.splice(currentHistory,1);
       setHistory(a);
       currentHistory=Math.max(0,Math.min(currentHistory,a.length-1));
+      // 若删除的恰好是主界面当前展示的那批选项，自动回退到最新剩余记录或清空
+      if(removed&&Array.isArray(removed.choices)&&choices.length&&removed.choices[0]?.id===choices[0]?.id){
+        if(a[0]?.choices?.length){
+          choices=a[0].choices.map(x=>({...x}));
+          choicesFloor=a[0].floor??null;
+          lastStatusText=`已载入历史选项（共 ${choices.length} 项）`;
+        }else{
+          choices=[];
+          choicesFloor=null;
+          lastStatusText="等待生成...";
+        }
+      }
       renderPage();
       renderInlineBoxContent();
     });
@@ -1997,13 +2056,17 @@ function injectIntoPromptReadyPayload(eventData){
     if(!eventData||eventData.dryRun)return;
     const chatArr=eventData.chat;
     if(!Array.isArray(chatArr)||!chatArr.length)return;
-    const alreadyInjected=chatArr.some(m=>typeof m?.content==="string"&&m.content.includes("<scg_choices>"));
+    const alreadyInjected=chatArr.some(m=>
+      (typeof m?.content==="string"&&m.content.includes("<scg_choices>"))
+      ||(Array.isArray(m?.content)&&m.content.some(p=>typeof p?.text==="string"&&p.text.includes("<scg_choices>")))
+    );
     if(alreadyInjected)return;
     const ctx=getContextSafe();
-    chatArr.push({
-      role:"system",
-      content:buildSameRequestSyncPrompt(ctx)
-    });
+    const sysMsg={role:"system",content:buildSameRequestSyncPrompt(ctx)};
+    // 若预设末尾带有 assistant 预填（Prefill），必须插在末尾 assistant 预填之前，严禁破坏预填结构或引发 Claude/Gemini 校验报错！
+    let insertIdx=chatArr.length;
+    while(insertIdx>0&&chatArr[insertIdx-1]?.role==="assistant")insertIdx--;
+    chatArr.splice(insertIdx,0,sysMsg);
   }catch(e){}
 }
 
@@ -2013,11 +2076,10 @@ function maskStreamingScgTagInDom(){
   if(!latestMes)return;
   const mesText=latestMes.querySelector(".mes_text");
   if(!mesText)return;
-  // 1) 若酒馆将未知标签直接渲染为 DOM 元素 <scg_choices>，CSS 已默认 display:none!important
-  // 2) 若酒馆将标签转义成纯文本节点显示（例如包含 "<scg_choices>" 字样），实时截断隐藏该文本尾部，避免流式吐字时露出源码
   const fullTxt=mesText.textContent||"";
-  const tagPos=fullTxt.toLowerCase().indexOf("<scg_choices");
-  if(tagPos<0)return;
+  // 同时拦截完整 <scg_choices 以及流式半截到达的 <scg_ 前缀，避免真流式末尾瞬间闪现半截标签
+  const partialRe=/<scg_(?:choices[^>]*>[\s\S]*|[a-z_]*$)/i;
+  if(!partialRe.test(fullTxt))return;
 
   const walker=document.createTreeWalker(mesText,NodeFilter.SHOW_TEXT,null);
   let node;
@@ -2025,13 +2087,13 @@ function maskStreamingScgTagInDom(){
   while((node=walker.nextNode())){
     const val=node.nodeValue||"";
     if(hidingRest){
-      if(val.trim())node.nodeValue="";
+      if(val)node.nodeValue="";
       continue;
     }
-    const lower=val.toLowerCase();
-    const idx=lower.indexOf("<scg_choices");
-    if(idx>=0){
-      node.nodeValue=val.slice(0,idx);
+    const m=val.match(/<scg_(?:choices|[a-z_]*$)/i);
+    if(m&&m.index!=null){
+      // 若模型在 <scg_choices> 外多套了一层 ```xml 代码块围栏，一并截掉末尾围栏前缀
+      node.nodeValue=val.slice(0,m.index).replace(/```[a-zA-Z]*\s*$/,"");
       hidingRest=true;
     }
   }
@@ -2056,8 +2118,9 @@ function stripAndExtractSyncChoicesFromLatestMessage(allowUnclosed=false){
   if(!lastMsg||lastMsg.is_user||lastMsg.is_system)return {foundTag:false,parsed:[]};
 
   const raw=String(lastMsg.mes||"");
-  const closedRe=/<scg_choices\b[^>]*>([\s\S]*?)<\/scg_choices>/gi;
-  const matches=[...raw.matchAll(closedRe)];
+  // 同时清理个别模型在 <scg_choices> 外层擅自包裹的 ```xml ... ``` 代码块围栏，绝不在正文底部留下空代码块残骸！
+  const closedFenceRe=/(?:```[a-zA-Z0-9_-]*\s*)?<scg_choices\b[^>]*>([\s\S]*?)<\/scg_choices>(?:\s*```)?/gi;
+  const matches=[...raw.matchAll(closedFenceRe)];
   let extractedRaw="";
   let cleanedMes=raw;
   let foundTag=false;
@@ -2065,12 +2128,12 @@ function stripAndExtractSyncChoicesFromLatestMessage(allowUnclosed=false){
   if(matches.length){
     foundTag=true;
     extractedRaw=matches.map(m=>m[1]||"").join("\n");
-    cleanedMes=raw.replace(closedRe,"").replace(/\n{3,}/g,"\n\n").trimEnd();
+    cleanedMes=raw.replace(closedFenceRe,"").replace(/\n{3,}/g,"\n\n").trimEnd();
   }else if(allowUnclosed){
-    const openMatch=raw.match(/<scg_choices\b[^>]*>([\s\S]*)$/i);
+    const openMatch=raw.match(/(?:```[a-zA-Z0-9_-]*\s*)?<scg_choices\b[^>]*>([\s\S]*)$/i);
     if(openMatch){
       foundTag=true;
-      extractedRaw=openMatch[1]||"";
+      extractedRaw=(openMatch[1]||"").replace(/\s*```\s*$/,"");
       cleanedMes=raw.slice(0,openMatch.index).replace(/\n{3,}/g,"\n\n").trimEnd();
     }
   }
@@ -2243,6 +2306,8 @@ function resetInputBridgeAfterSend(){
 }
 
 function handleProseGenerationFinished(allowFallbackTimer=true){
+  // 确保外部插件的 quiet/dryRun 请求结束后立即恢复同步直出提示词挂载状态
+  if(!generating&&!generatingTemplate)syncPromptInjectionState();
   // 无论当前处于哪一档，只要最新消息里带有闭合或残留的 <scg_choices>，立刻剥离干净，绝不污染正文存档！
   const syncRes=stripAndExtractSyncChoicesFromLatestMessage(true);
   if(syncRes.foundTag&&syncRes.parsed.length&&!syncExtractedInThisGen){
@@ -2348,9 +2413,13 @@ function initSendCleanup(){
         inputBridgeExternal="";
         inputBridgeComposed="";
         inputBridgeReady=false;
+        choices=[];
+        choicesFloor=null;
+        lastStatusText="等待生成...";
         selected=[];
         pluginAnchors.clear();
         pluginRanges=[];
+        hydrateChoicesForCurrentFloor();
         if(document.querySelector("#scg-overlay"))renderPage();
         syncPromptInjectionState();
         syncEntries();
@@ -2395,6 +2464,7 @@ function initSendCleanup(){
           applySyncExtractedChoices(partial.parsed,partial.floor);
         }
         syncArmedForCurrentGen=false;
+        syncPromptInjectionState();
         renderInlineBoxContent();
       });
     }
@@ -2414,10 +2484,29 @@ function initSendCleanup(){
     for(const endEv of [types.CHARACTER_MESSAGE_RENDERED,types.GENERATION_ENDED].filter(Boolean)){
       source.on(endEv,()=>handleProseGenerationFinished(true));
     }
-    for(const syncEv of [types.MESSAGE_DELETED,types.MESSAGE_SWIPED].filter(Boolean)){
-      source.on(syncEv,()=>{
+    if(types.MESSAGE_DELETED){
+      source.on(types.MESSAGE_DELETED,()=>{
+        pruneOrphanedTopFloorHistory();
+        inlineHistoryIdx=0;
         syncEntries();
         renderInlineBoxContent();
+        if(document.querySelector("#scg-overlay"))renderPage();
+      });
+    }
+    if(types.MESSAGE_SWIPED){
+      source.on(types.MESSAGE_SWIPED,()=>{
+        // 左右切换已有 Swipe 分支时：自动切回该 Swipe 对应的选项记录（若该 Swipe 有记录则同步到主面板与选项盒）
+        inlineHistoryIdx=0;
+        const curFloor=floorFromContext(getContextSafe());
+        const swipeRecs=getFloorHistoryRecords(curFloor,true);
+        if(swipeRecs.length){
+          choices=swipeRecs[0].choices.map(x=>({...x}));
+          choicesFloor=curFloor;
+          inlineCollapsed=false;
+        }
+        syncEntries();
+        renderInlineBoxContent();
+        if(document.querySelector("#scg-overlay")&&currentPage==="main")renderChoices();
       });
     }
     if(types.OAI_PRESET_CHANGED_AFTER){
@@ -2428,8 +2517,10 @@ function initSendCleanup(){
     }
     if(types.APP_READY){
       source.on(types.APP_READY,()=>{
+        if(!choices.length)hydrateChoicesForCurrentFloor();
         syncPromptInjectionState();
         syncEntries();
+        renderInlineBoxContent();
       });
     }
   }catch(e){}
@@ -3318,8 +3409,23 @@ function scheduleScan(){
   });
 }
 
+function hydrateChoicesForCurrentFloor(){
+  try{
+    const ctx=getContextSafe();
+    const curFloor=floorFromContext(ctx);
+    if(curFloor==null)return;
+    const recs=getFloorHistoryRecords(curFloor,true);
+    if(recs.length&&Array.isArray(recs[0].choices)&&recs[0].choices.length){
+      choices=recs[0].choices.map(x=>({...x}));
+      choicesFloor=curFloor;
+      lastStatusText=`已载入本层 ${choices.length} 个剧情选项 · 剧情楼层 ${curFloor}`;
+    }
+  }catch(e){}
+}
+
 function boot(){
   initInputBridge();
+  hydrateChoicesForCurrentFloor();
   syncPromptInjectionState();
   syncEntries();
   const root=document.body||document.documentElement;
